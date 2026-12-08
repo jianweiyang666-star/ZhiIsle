@@ -448,7 +448,7 @@ public final class MonitorCoordinator: ObservableObject {
             }
         }
         pokeClearTask = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.8, execute: work)
     }
 
     /// Detects macOS Low Power Mode or unplugged battery power (IOKit.ps, 0 permissions).

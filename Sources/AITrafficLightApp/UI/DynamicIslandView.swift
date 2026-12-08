@@ -78,6 +78,7 @@ struct DynamicIslandView: View {
     let onResetPosition: () -> Void
     let onClose: () -> Void
     var staticTime: Double? = nil
+    var forceEasterEgg: Bool = false
 
     @State private var draftDisabledApps: Set<AIApp> = []
     @State private var draftPushConfig: RemotePushConfig = RemotePushConfig()
@@ -346,7 +347,8 @@ struct DynamicIslandView: View {
                     isPaused: !coordinator.isIslandVisible,
                     timelineInterval: coordinator.animationTimelineInterval(for: mood),
                     useCustomTimelineInterval: true,
-                    staticTime: staticTime
+                    staticTime: staticTime,
+                    forceEasterEgg: forceEasterEgg
                 )
                 .padding(.leading, 8)
                 .padding(.trailing, 6)
@@ -405,7 +407,8 @@ struct DynamicIslandView: View {
                     isPaused: !coordinator.isIslandVisible,
                     timelineInterval: coordinator.animationTimelineInterval(for: mood),
                     useCustomTimelineInterval: true,
-                    staticTime: staticTime
+                    staticTime: staticTime,
+                    forceEasterEgg: forceEasterEgg
                 )
                 .contentShape(Rectangle())
             }
@@ -542,13 +545,14 @@ struct DynamicIslandView: View {
                         isPaused: !coordinator.isIslandVisible,
                         timelineInterval: coordinator.animationTimelineInterval(for: mood),
                         useCustomTimelineInterval: true,
-                        staticTime: staticTime
+                        staticTime: staticTime,
+                        forceEasterEgg: forceEasterEgg
                     )
                 }
                 .frame(width: 50, height: 50)
             }
             .buttonStyle(.plain)
-            .help("点一下小智互动")
+            .help("点一下咖啡，召唤小智彩蛋")
 
             VStack(alignment: .leading, spacing: 3.5) {
                 Text(

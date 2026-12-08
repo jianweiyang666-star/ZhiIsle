@@ -198,23 +198,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func syncPerimeterOverlay(display: Bool = true) {
-        guard perimeterOverlayPanel != nil, islandPanel != nil else { return }
-        // Only mount the click-through excursion overlay during `.working` (0% GPU/CPU when idle/attention/done!).
-        // The instant `.attention` triggers, the overlay hides immediately and the pet snaps back into the left box.
-        let shouldShow = (coordinator.activeMood == .working) && islandPanel.isVisible
-        if shouldShow {
-            perimeterOverlayPanel.level = NSWindow.Level(rawValue: islandPanel.level.rawValue + 1)
-            let target = perimeterOverlayFrame(for: islandPanel.frame)
-            if abs(perimeterOverlayPanel.frame.width - target.width) > 0.5
-                || abs(perimeterOverlayPanel.frame.height - target.height) > 0.5
-                || abs(perimeterOverlayPanel.frame.minX - target.minX) > 0.5
-                || abs(perimeterOverlayPanel.frame.minY - target.minY) > 0.5 {
-                perimeterOverlayPanel.setFrame(target, display: display)
-            }
-            perimeterOverlayPanel.orderFrontRegardless()
-        } else {
-            perimeterOverlayPanel.orderOut(nil)
-        }
+        _ = display
+        // Minimalist in-notch design: XiaoZhi appears purely inside the notch/card box as an Easter Egg
+        // and never drops downward over browser tabs or window titlebars.
+        perimeterOverlayPanel?.orderOut(nil)
     }
 
     private func setupStatusBar() {

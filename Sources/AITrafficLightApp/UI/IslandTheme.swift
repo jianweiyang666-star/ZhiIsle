@@ -60,13 +60,13 @@ public enum IslandTheme: String, Codable, CaseIterable, Identifiable, Sendable {
     public func headline(mood: IslandMood, red: Int, yellow: Int, green: Int) -> String {
         switch mood {
         case .attention:
-            return red > 0 ? "小智思考中 · \(red) 条待确认" : "小智在等你确认"
+            return red > 0 ? "等你拍板 · \(red) 条待确认" : "有对话等你确认"
         case .working:
-            return yellow > 0 ? "小智专注中 · \(yellow) 个进行中" : "小智认真敲代码中"
+            return yellow > 0 ? "正在冲泡 · \(yellow) 个进行中" : "手冲萃取中"
         case .done:
-            return green > 0 ? "小智完工了 · \(green) 个待查看" : "任务已完成"
+            return green > 0 ? "这杯冲好了 · \(green) 个待查看" : "任务已完成"
         case .idle:
-            return "小智补觉中 zZz"
+            return "静置守候中"
         }
     }
 
@@ -78,14 +78,14 @@ public enum IslandTheme: String, Codable, CaseIterable, Identifiable, Sendable {
         if !parts.isEmpty {
             return parts.joined(separator: " · ")
         }
-        return "点一下小智互动"
+        return "点一下咖啡，召唤小智彩蛋"
     }
 
     public func pokeMessage(count: Int) -> String {
         let pool = [
-            "来口深烘美式，思路在线",
-            "推一下眼镜，灵感来了",
-            "活动一下，随时开干"
+            "小智出来透气啦，来口深烘美式",
+            "推一下眼镜，小智帮你盯着呢",
+            "小智打个卡，随时陪你开干"
         ]
         return pool[abs(count) % pool.count]
     }

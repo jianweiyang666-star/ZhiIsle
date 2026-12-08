@@ -36,26 +36,8 @@ enum IslandExcursionClock {
     /// - `.attention`: ALWAYS returns immediately inside the left-wing box in alert pose!
     /// - `.idle` / `.done`: stays cozily inside the left-wing box (napping or celebrating).
     static func phase(at t: Double, mood: IslandMood) -> IslandExcursionPhase {
-        guard mood == .working else { return .atHome }
-        let mod = t.truncatingRemainder(dividingBy: cycleDuration)
-        let c = mod < 0 ? mod + cycleDuration : mod
-
-        if c < homeDuration {
-            return .atHome
-        }
-        let tExitEnd = homeDuration + exitDuration
-        if c < tExitEnd {
-            return .exiting(progress: (c - homeDuration) / exitDuration)
-        }
-        let tRoamEnd = tExitEnd + roamDuration
-        if c < tRoamEnd {
-            let local = c - tExitEnd
-            return .roaming(progress: local / roamDuration, localTime: local)
-        }
-        let tReturnEnd = tRoamEnd + returnDuration
-        if c < tReturnEnd {
-            return .returning(progress: (c - tRoamEnd) / returnDuration)
-        }
+        _ = (t, mood)
+        // Strictly stay inside the notch/island bar (no downward drop-out).
         return .atHome
     }
 

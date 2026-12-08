@@ -7,105 +7,144 @@ enum SnapshotPreviewRenderer {
         try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
         try savePNG(
-            view: xiaozhiMoodsMatrixView,
-            to: outputDir.appendingPathComponent("01_xiaozhi_moods.png")
+            view: coffeeStatesMatrixView,
+            to: outputDir.appendingPathComponent("01_coffee_4_states.png")
         )
         try savePNG(
-            view: expandedIslandPreview(mood: .working, isNotch: true),
-            to: outputDir.appendingPathComponent("02_expanded_working.png")
+            view: xiaozhiEasterEggMatrixView,
+            to: outputDir.appendingPathComponent("02_xiaozhi_easter_egg.png")
         )
         try savePNG(
-            view: expandedIslandPreview(mood: .attention, isNotch: true),
-            to: outputDir.appendingPathComponent("03_expanded_attention.png")
+            view: notchCompactShowcaseView,
+            to: outputDir.appendingPathComponent("03_notch_compact_coffee_and_cameo.png")
         )
         try savePNG(
-            view: expandedIslandPreview(mood: .done, isNotch: false),
-            to: outputDir.appendingPathComponent("04_expanded_done.png")
+            view: expandedIslandPreview(mood: .working, isNotch: true, forceEasterEgg: false),
+            to: outputDir.appendingPathComponent("04_expanded_coffee_default.png")
         )
         try savePNG(
-            view: expandedIslandPreview(mood: .idle, isNotch: true, openMoreMenu: true),
-            to: outputDir.appendingPathComponent("06_expanded_more_menu.png")
+            view: expandedIslandPreview(mood: .working, isNotch: true, forceEasterEgg: true, toast: "小智出来透气啦，来口深烘美式"),
+            to: outputDir.appendingPathComponent("05_expanded_xiaozhi_summoned.png")
         )
         try savePNG(
-            view: xiaozhiExcursionShowcaseView,
-            to: outputDir.appendingPathComponent("05_xiaozhi_excursion.png")
+            view: expandedIslandPreview(mood: .done, isNotch: false, forceEasterEgg: false),
+            to: outputDir.appendingPathComponent("06_expanded_done_coffee.png")
         )
     }
 
-    private static var xiaozhiMoodsMatrixView: some View {
-        let moods: [IslandMood] = [.idle, .working, .attention, .done]
+    private static var coffeeStatesMatrixView: some View {
+        let moods: [(IslandMood, String)] = [
+            (.idle, "空闲 · 静置微凉"),
+            (.working, "进行中 · 萃取冒热气"),
+            (.attention, "待处理 · 微颤红点提示"),
+            (.done, "已完成 · 满杯金香星芒")
+        ]
         return VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("小智灵动岛 · 专属手绘 4 状态动效")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                Text("小智灵动岛 · 日常 4 态手冲咖啡")
+                    .font(.system(size: 19, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
-                Text("盖被补觉 · 端电脑手冲 · 推眼镜亮灯泡思考 · 举咖啡比耶庆祝")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.65))
+                Text("平时由一杯极简手冲咖啡安静传达 AI 状态，零打扰不抢视线")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(0.60))
             }
 
             HStack(spacing: 14) {
-                ForEach(moods, id: \.self) { mood in
+                ForEach(moods, id: \.0) { mood, caption in
                     VStack(spacing: 8) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(Color.black)
+                                .fill(Color(white: 0.07))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .strokeBorder(
-                                            mood == .idle ? Color.white.opacity(0.14) : mood.accentColor.opacity(0.40),
-                                            lineWidth: 0.9
-                                        )
+                                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7)
                                 )
-                            CompanionRendererView(theme: .xiaozhi, mood: mood, size: 68, staticTime: 1.15)
+                            CompanionRendererView(theme: .xiaozhi, mood: mood, size: 64, staticTime: 1.45, forceEasterEgg: false)
                         }
-                        .frame(width: 116, height: 92)
+                        .frame(width: 122, height: 92)
 
                         HStack(spacing: 5) {
-                            Circle().fill(mood.accentColor).frame(width: 7, height: 7)
-                            Text(mood.displayName)
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.88))
+                            Circle().fill(mood.accentColor).frame(width: 6.5, height: 6.5)
+                            Text(caption)
+                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.84))
                         }
                     }
                 }
             }
         }
         .padding(26)
-        .background(Color(red: 0.08, green: 0.09, blue: 0.12))
+        .background(Color(white: 0.09))
         .preferredColorScheme(.dark)
     }
 
-    private static var xiaozhiExcursionShowcaseView: some View {
-        let rows: [(String, IslandMood, Double)] = [
-            ("1. 轻盈跃出 · 左框切换为极简线框咖啡杯", .working, 4.95),
-            ("2. 4 帧流畅奔跑 · 无多余拖尾与光效，干净克制", .working, 7.10),
-            ("3. 4 帧欢呼跳舞 · 仅保留柔和地面投影", .working, 10.65),
-            ("4. 轻弹回框 · 回到左框继续端电脑专注", .working, 21.56),
-            ("5. 待处理秒归位 · 推眼镜亮灯泡无遮挡提醒", .attention, 8.50)
+    private static var xiaozhiEasterEggMatrixView: some View {
+        let moods: [(IslandMood, String)] = [
+            (.idle, "空闲彩蛋 · 盖被补觉"),
+            (.working, "进行中彩蛋 · 端电脑手冲"),
+            (.attention, "待处理彩蛋 · 推眼镜亮灯泡"),
+            (.done, "已完成彩蛋 · 举咖啡比耶")
+        ]
+        return VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("小智彩蛋 · 点击咖啡召唤 / 偶发框内露脸")
+                    .font(.system(size: 19, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                Text("点一下咖啡杯即可原地召唤小智互动；日常也会偶尔在左框悄悄客串几秒，绝不往下掉出刘海")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(0.60))
+            }
+
+            HStack(spacing: 14) {
+                ForEach(moods, id: \.0) { mood, caption in
+                    VStack(spacing: 8) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color(white: 0.07))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7)
+                                )
+                            CompanionRendererView(theme: .xiaozhi, mood: mood, size: 64, staticTime: 1.15, forceEasterEgg: true)
+                        }
+                        .frame(width: 122, height: 92)
+
+                        Text(caption)
+                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.82))
+                    }
+                }
+            }
+        }
+        .padding(26)
+        .background(Color(white: 0.09))
+        .preferredColorScheme(.dark)
+    }
+
+    private static var notchCompactShowcaseView: some View {
+        let rows: [(String, IslandMood, Bool, Double)] = [
+            ("空闲 · 极简静置咖啡杯（零干扰）", .idle, false, 1.4),
+            ("进行中 · 暖琥珀热气手冲咖啡", .working, false, 1.4),
+            ("待处理 · 微颤咖啡杯 + 珊瑚红提示点", .attention, false, 0.16),
+            ("已完成 · 暖金满杯 + 柔翠微光星芒", .done, false, 1.4),
+            ("偶发彩蛋 · 小智仅在刘海左框内轻跑客串（绝不往下掉）", .working, true, 1.25)
         ]
 
         return VStack(alignment: .leading, spacing: 14) {
-            Text("小智灵动岛 · 极简绕岛巡游预览")
+            Text("刘海栏常驻态 · 4 态咖啡 + 框内小智彩蛋")
                 .font(.system(size: 17, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
 
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                excursionDemoRow(label: row.0, mood: row.1, time: row.2)
+                notchCompactRow(label: row.0, mood: row.1, easterEgg: row.2, time: row.3)
             }
         }
         .padding(22)
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.14, green: 0.16, blue: 0.24), Color(red: 0.09, green: 0.10, blue: 0.16)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(Color(white: 0.10))
         .preferredColorScheme(.dark)
     }
 
-    private static func excursionDemoRow(label: String, mood: IslandMood, time: Double) -> some View {
+    private static func notchCompactRow(label: String, mood: IslandMood, easterEgg: Bool, time: Double) -> some View {
         let coord = MonitorCoordinator()
         coord.theme = .xiaozhi
         coord.hasNotchScreen = true
@@ -116,21 +155,19 @@ enum SnapshotPreviewRenderer {
         coord.isDrawerOpen = false
 
         let size = IslandMetrics.compactIslandSize(for: coord)
-        let overlayW = size.width + IslandPerimeterMetrics.sideMargin * 2
-        let overlayH = size.height + IslandPerimeterMetrics.bottomMargin + 6
 
         return VStack(alignment: .leading, spacing: 5) {
             Text(label)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white.opacity(0.82))
+                .foregroundStyle(.white.opacity(0.76))
 
             ZStack(alignment: .top) {
                 LinearGradient(
-                    colors: [Color(red: 0.54, green: 0.78, blue: 0.88), Color(red: 0.70, green: 0.86, blue: 0.94)],
+                    colors: [Color(red: 0.56, green: 0.78, blue: 0.88), Color(red: 0.72, green: 0.86, blue: 0.94)],
                     startPoint: .leading,
                     endPoint: .trailing
                 )
-                .frame(width: 560, height: 70)
+                .frame(width: 540, height: 50)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 DynamicIslandView(
@@ -140,18 +177,21 @@ enum SnapshotPreviewRenderer {
                     onCycleDockMode: {},
                     onResetPosition: {},
                     onClose: {},
-                    staticTime: time
+                    staticTime: time,
+                    forceEasterEgg: easterEgg
                 )
                 .frame(width: size.width, height: size.height + 6, alignment: .top)
-
-                WhalePerimeterOverlayView(coordinator: coord, staticTime: time)
-                    .frame(width: overlayW, height: overlayH, alignment: .top)
             }
-            .frame(width: 560, height: 70, alignment: .top)
+            .frame(width: 540, height: 50, alignment: .top)
         }
     }
 
-    private static func expandedIslandPreview(mood: IslandMood, isNotch: Bool, openMoreMenu: Bool = false) -> some View {
+    private static func expandedIslandPreview(
+        mood: IslandMood,
+        isNotch: Bool,
+        forceEasterEgg: Bool,
+        toast: String? = nil
+    ) -> some View {
         let coord = MonitorCoordinator()
         coord.theme = .xiaozhi
         coord.hasNotchScreen = isNotch
@@ -160,7 +200,9 @@ enum SnapshotPreviewRenderer {
         coord.notchHeight = 32
         coord.previewMoodOverride = mood
         coord.isDrawerOpen = true
-        coord.isMoreMenuOpen = openMoreMenu
+        if forceEasterEgg && toast != nil {
+            coord.pokeCompanion()
+        }
 
         let size = IslandMetrics.expandedIslandSize(for: coord)
         return ZStack(alignment: .top) {
@@ -181,7 +223,8 @@ enum SnapshotPreviewRenderer {
                 onCycleDockMode: {},
                 onResetPosition: {},
                 onClose: {},
-                staticTime: 1.85
+                staticTime: 1.45,
+                forceEasterEgg: forceEasterEgg
             )
             .frame(width: size.width + 36, height: size.height + 32, alignment: .top)
         }
