@@ -167,6 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.coordinator.isUsagePopoverOpen = false
             } else if self.coordinator.isPlatformPickerOpen {
                 self.coordinator.isPlatformPickerOpen = false
+            } else if self.coordinator.isMoreMenuOpen {
+                self.coordinator.isMoreMenuOpen = false
             } else {
                 self.closeIsland()
             }
@@ -474,6 +476,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .store(in: &cancellables)
 
         coordinator.$selectedFilter
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.coordinator.isDrawerOpen else { return }
+                self.applyPanelLayout(immediate: false)
+            }
+            .store(in: &cancellables)
+
+        coordinator.$isMoreMenuOpen
+            .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self, self.coordinator.isDrawerOpen else { return }
@@ -821,6 +832,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             guard coordinator.isDrawerOpen,
                   !isPinnedOpen,
+                  !coordinator.isMoreMenuOpen,
                   !coordinator.isPlatformPickerOpen,
                   !coordinator.isUsagePopoverOpen,
                   !coordinator.isPushSettingsOpen else { return }
@@ -832,6 +844,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                               !self.isPointerInIslandZone,
                               self.coordinator.isDrawerOpen,
                               !self.isPinnedOpen,
+                              !self.coordinator.isMoreMenuOpen,
                               !self.coordinator.isPlatformPickerOpen,
                               !self.coordinator.isUsagePopoverOpen,
                               !self.coordinator.isPushSettingsOpen else { return }
@@ -968,6 +981,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         guard coordinator.isDrawerOpen else { return }
         lastCollapseStartedAt = CACurrentMediaTime()
+        coordinator.isMoreMenuOpen = false
         coordinator.isPlatformPickerOpen = false
         coordinator.isUsagePopoverOpen = false
         coordinator.isPushSettingsOpen = false
@@ -1113,6 +1127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openIsland(pinned: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
             guard let self else { return }
+            self.coordinator.isMoreMenuOpen = false
             self.coordinator.isPlatformPickerOpen = false
             self.coordinator.isUsagePopoverOpen = false
             self.coordinator.isPushSettingsOpen = true

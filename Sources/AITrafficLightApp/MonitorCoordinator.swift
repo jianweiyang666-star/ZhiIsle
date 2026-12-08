@@ -44,6 +44,7 @@ public final class MonitorCoordinator: ObservableObject {
     @Published public var selectedFilter: DrawerFilter = .all
     @Published public var isDrawerOpen: Bool = false
     @Published public var isHoverAnticipating: Bool = false
+    @Published public var isMoreMenuOpen: Bool = false
     @Published public var isPlatformPickerOpen: Bool = false
     @Published public var isUsagePopoverOpen: Bool = false
     @Published public var isPushSettingsOpen: Bool = false

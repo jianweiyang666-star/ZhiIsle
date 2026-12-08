@@ -23,6 +23,10 @@ enum SnapshotPreviewRenderer {
             to: outputDir.appendingPathComponent("04_expanded_done.png")
         )
         try savePNG(
+            view: expandedIslandPreview(mood: .idle, isNotch: true, openMoreMenu: true),
+            to: outputDir.appendingPathComponent("06_expanded_more_menu.png")
+        )
+        try savePNG(
             view: xiaozhiExcursionShowcaseView,
             to: outputDir.appendingPathComponent("05_xiaozhi_excursion.png")
         )
@@ -74,15 +78,15 @@ enum SnapshotPreviewRenderer {
 
     private static var xiaozhiExcursionShowcaseView: some View {
         let rows: [(String, IslandMood, Double)] = [
-            ("1. 跳出左框 · 左侧留手冲热咖啡徽章，小智跃出巡游", .working, 4.95),
-            ("2. 4 帧流畅奔跑 · 沿灵动岛底边快跑（带焦糖银霜星芒光流）", .working, 7.10),
-            ("3. 4 帧欢呼跳舞 · 停驻底边蹦跳庆祝（脚下暖金光环 + 音符）", .working, 10.65),
-            ("4. 果冻回弹回框 · 跳回左框瞬间暖金银霜涟漪迸发", .working, 21.56),
-            ("5. 待处理秒归位 · 一旦出现红灯立刻回框推眼镜亮灯泡", .attention, 8.50)
+            ("1. 轻盈跃出 · 左框切换为极简线框咖啡杯", .working, 4.95),
+            ("2. 4 帧流畅奔跑 · 无多余拖尾与光效，干净克制", .working, 7.10),
+            ("3. 4 帧欢呼跳舞 · 仅保留柔和地面投影", .working, 10.65),
+            ("4. 轻弹回框 · 回到左框继续端电脑专注", .working, 21.56),
+            ("5. 待处理秒归位 · 推眼镜亮灯泡无遮挡提醒", .attention, 8.50)
         ]
 
         return VStack(alignment: .leading, spacing: 14) {
-            Text("小智灵动岛 · 专属绕岛巡游 & 回框特效")
+            Text("小智灵动岛 · 极简绕岛巡游预览")
                 .font(.system(size: 17, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
 
@@ -147,7 +151,7 @@ enum SnapshotPreviewRenderer {
         }
     }
 
-    private static func expandedIslandPreview(mood: IslandMood, isNotch: Bool) -> some View {
+    private static func expandedIslandPreview(mood: IslandMood, isNotch: Bool, openMoreMenu: Bool = false) -> some View {
         let coord = MonitorCoordinator()
         coord.theme = .xiaozhi
         coord.hasNotchScreen = isNotch
@@ -156,6 +160,7 @@ enum SnapshotPreviewRenderer {
         coord.notchHeight = 32
         coord.previewMoodOverride = mood
         coord.isDrawerOpen = true
+        coord.isMoreMenuOpen = openMoreMenu
 
         let size = IslandMetrics.expandedIslandSize(for: coord)
         return ZStack(alignment: .top) {

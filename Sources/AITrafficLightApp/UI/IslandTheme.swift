@@ -25,19 +25,19 @@ public enum IslandMood: String, CaseIterable, Sendable {
 
     public var accentColor: Color {
         switch self {
-        case .idle: return Color.white.opacity(0.65)
-        case .working: return Color(red: 0.99, green: 0.76, blue: 0.24)
-        case .done: return Color(red: 0.22, green: 0.87, blue: 0.56)
-        case .attention: return Color(red: 1.0, green: 0.36, blue: 0.38)
+        case .idle: return Color.white.opacity(0.55)
+        case .working: return Color(red: 0.96, green: 0.74, blue: 0.28)
+        case .done: return Color(red: 0.24, green: 0.84, blue: 0.54)
+        case .attention: return Color(red: 0.98, green: 0.38, blue: 0.38)
         }
     }
 
     public var ambientGlow: Color {
         switch self {
-        case .idle: return Color.white.opacity(0.10)
-        case .working: return Color(red: 0.90, green: 0.69, blue: 0.48).opacity(0.28)
-        case .done: return Color(red: 0.22, green: 0.88, blue: 0.56).opacity(0.32)
-        case .attention: return Color(red: 1.0, green: 0.34, blue: 0.36).opacity(0.38)
+        case .idle: return Color.white.opacity(0.06)
+        case .working: return Color(red: 0.90, green: 0.72, blue: 0.50).opacity(0.14)
+        case .done: return Color(red: 0.24, green: 0.84, blue: 0.54).opacity(0.14)
+        case .attention: return Color(red: 0.98, green: 0.38, blue: 0.38).opacity(0.16)
         }
     }
 }
@@ -49,24 +49,24 @@ public enum IslandTheme: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String { "小智" }
 
-    public var menuTitle: String { "小智（专属手绘动效）" }
+    public var menuTitle: String { "小智" }
 
     public var symbolName: String { "cup.and.saucer.fill" }
 
     public var chipAccent: Color {
-        Color(red: 0.84, green: 0.61, blue: 0.42)
+        Color(red: 0.84, green: 0.66, blue: 0.48)
     }
 
     public func headline(mood: IslandMood, red: Int, yellow: Int, green: Int) -> String {
         switch mood {
         case .attention:
-            return red > 0 ? "小智推眼镜思考：\(red) 条等你拍板 💡" : "小智托腮亮灯泡等你确认啦 💡"
+            return red > 0 ? "小智思考中 · \(red) 条待确认" : "小智在等你确认"
         case .working:
-            return yellow > 0 ? "小智端电脑盯着 \(yellow) 个任务 💻" : "小智边喝手冲边认真写代码 💻"
+            return yellow > 0 ? "小智专注中 · \(yellow) 个进行中" : "小智认真敲代码中"
         case .done:
-            return green > 0 ? "小智举咖啡比耶！\(green) 个快验收 ☕" : "任务搞定，小智干杯庆祝一下 ☕"
+            return green > 0 ? "小智完工了 · \(green) 个待查看" : "任务已完成"
         case .idle:
-            return "小智摘掉眼镜盖被补觉中 zZz"
+            return "小智补觉中 zZz"
         }
     }
 
@@ -74,18 +74,18 @@ public enum IslandTheme: String, Codable, CaseIterable, Identifiable, Sendable {
         var parts: [String] = []
         if red > 0 { parts.append("\(red) 待处理") }
         if yellow > 0 { parts.append("\(yellow) 进行中") }
-        if green > 0 { parts.append("\(green) 已完成未读") }
+        if green > 0 { parts.append("\(green) 待查看") }
         if !parts.isEmpty {
             return parts.joined(separator: " · ")
         }
-        return "点我干杯互动 · 支持 8 大 AI Agent 平台监控"
+        return "点一下小智互动"
     }
 
     public func pokeMessage(count: Int) -> String {
         let pool = [
-            "来口深烘美式，代码思路瞬间在线 ☕",
-            "推一下眼镜，灵感灯泡叮一下就亮 💡",
-            "刚跑完步活动筋骨，随时陪你开干 ✨"
+            "来口深烘美式，思路在线",
+            "推一下眼镜，灵感来了",
+            "活动一下，随时开干"
         ]
         return pool[abs(count) % pool.count]
     }
