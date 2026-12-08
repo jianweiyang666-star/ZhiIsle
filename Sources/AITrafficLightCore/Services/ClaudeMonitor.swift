@@ -1,0 +1,324 @@
+import Foundation
+
+public struct ClaudeHookEvent: Codable, Equatable, Sendable {
+    public let ts: TimeInterval
+    public let event: String
+    public let sessionId: String
+    public let cwd: String?
+    public let notificationType: String?
+    public let toolName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ts
+        case event
+        case sessionId = "session_id"
+        case cwd
+        case notificationType = "notification_type"
+        case toolName = "tool_name"
+    }
+}
+
+public final class ClaudeMonitor: @unchecked Sendable {
+    public let claudeDirectory: URL
+    public let hookEventsURL: URL
+    private let tailReader: TailFileReader
+
+    public init(
+        claudeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude", isDirectory: true),
+        hookEventsURL: URL = ClaudeHookManager.defaultHookEventsURL(),
+        tailReader: TailFileReader = TailFileReader()
+    ) {
+        self.claudeDirectory = claudeDirectory
+        self.hookEventsURL = hookEventsURL
+        self.tailReader = tailReader
+    }
+
+    public func poll(now: Date = Date()) -> [ObservedConversation] {
+        let hookMap = loadLatestHookEvents(now: now)
+        let jsonlFiles = findRecentSessionFiles(limit: 30)
+
+        var seenIds = Set<String>()
+        var results: [ObservedConversation] = []
+        results.reserveCapacity(jsonlFiles.count + hookMap.count)
+
+        for file in jsonlFiles {
+            let sessionId = file.url.deletingPathExtension().lastPathComponent
+            guard seenIds.insert(sessionId).inserted else { continue }
+
+            let (lines, mtime) = tailReader.readTailLines(atPath: file.url.path)
+            let effectiveMtime = mtime ?? file.mtime
+            let parsed = Self.parseSessionTail(lines: lines, fileMtime: effectiveMtime, now: now)
+
+            let fallbackProject = Self.prettyProjectName(folderName: file.projectFolderName)
+            var title = parsed.title
+            if title == nil {
+                let headLines = tailReader.readHeadLines(atPath: file.url.path)
+                title = Self.extractTitleFromLines(headLines)
+            }
+            let displayTitle = DateParsing.cleanTitle(title, fallback: fallbackProject ?? "Claude Code 对话")
+
+            var finalStatus = parsed.status
+            var finalSubtitle = parsed.subtitle
+            var finalUpdatedAt = Date(timeIntervalSince1970: effectiveMtime)
+
+            if let hook = hookMap[sessionId], hook.ts >= effectiveMtime - 2.0 {
+                let hookResolved = Self.statusFromHookEvent(hook, now: now)
+                finalStatus = hookResolved.status
+                finalSubtitle = hookResolved.subtitle
+                finalUpdatedAt = Date(timeIntervalSince1970: max(effectiveMtime, hook.ts))
+            }
+
+            results.append(ObservedConversation(
+                app: .claude,
+                conversationId: sessionId,
+                title: displayTitle,
+                subtitle: finalSubtitle,
+                rawStatus: finalStatus,
+                updatedAt: finalUpdatedAt,
+                projectName: fallbackProject
+            ))
+        }
+
+        // Also include active hook sessions whose JSONL wasn't in the top 30 scan
+        for (sessionId, hook) in hookMap where !seenIds.contains(sessionId) {
+            let resolved = Self.statusFromHookEvent(hook, now: now)
+            let project = hook.cwd.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0).lastPathComponent }
+            results.append(ObservedConversation(
+                app: .claude,
+                conversationId: sessionId,
+                title: project ?? "Claude Code 对话",
+                subtitle: resolved.subtitle,
+                rawStatus: resolved.status,
+                updatedAt: Date(timeIntervalSince1970: hook.ts),
+                projectName: project
+            ))
+        }
+
+        return results
+    }
+
+    private struct SessionFileEntry {
+        let url: URL
+        let projectFolderName: String
+        let mtime: TimeInterval
+    }
+
+    private func findRecentSessionFiles(limit: Int) -> [SessionFileEntry] {
+        let projectsDir = claudeDirectory.appendingPathComponent("projects", isDirectory: true)
+        guard let projectFolders = try? FileManager.default.contentsOfDirectory(
+            at: projectsDir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        var entries: [SessionFileEntry] = []
+        for folder in projectFolders {
+            guard let items = try? FileManager.default.contentsOfDirectory(
+                at: folder,
+                includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+
+            for item in items where item.pathExtension == "jsonl" {
+                let values = try? item.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+                guard values?.isRegularFile == true else { continue }
+                let mtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
+                entries.append(SessionFileEntry(
+                    url: item,
+                    projectFolderName: folder.lastPathComponent,
+                    mtime: mtime
+                ))
+            }
+        }
+
+        entries.sort { $0.mtime > $1.mtime }
+        return Array(entries.prefix(limit))
+    }
+
+    private func loadLatestHookEvents(now: Date) -> [String: ClaudeHookEvent] {
+        let (lines, _) = tailReader.readTailLines(atPath: hookEventsURL.path, maxBytes: 131_072)
+        guard !lines.isEmpty else { return [:] }
+        let cutoff = now.timeIntervalSince1970 - 24 * 3600
+        let decoder = JSONDecoder()
+        var map: [String: ClaudeHookEvent] = [:]
+
+        for line in lines {
+            guard let data = line.data(using: .utf8),
+                  let ev = try? decoder.decode(ClaudeHookEvent.self, from: data),
+                  !ev.sessionId.isEmpty,
+                  ev.ts >= cutoff else {
+                continue
+            }
+            if ev.event == "Notification" {
+                let nType = ev.notificationType ?? ""
+                guard nType == "permission_prompt" || nType == "elicitation_dialog" else {
+                    continue
+                }
+            }
+            if let existing = map[ev.sessionId] {
+                if ev.ts >= existing.ts {
+                    map[ev.sessionId] = ev
+                }
+            } else {
+                map[ev.sessionId] = ev
+            }
+        }
+        return map
+    }
+
+    public static func statusFromHookEvent(_ hook: ClaudeHookEvent, now: Date = Date()) -> (status: RawConversationStatus, subtitle: String) {
+        let age = now.timeIntervalSince1970 - hook.ts
+        switch hook.event {
+        case "PermissionRequest":
+            let tool = hook.toolName.flatMap { $0.isEmpty ? nil : " (\($0))" } ?? ""
+            let reason = "等待权限审批\(tool)"
+            return (.needsInput(reason: reason, stamp: hook.ts), reason)
+        case "Notification":
+            let nType = hook.notificationType ?? ""
+            if nType == "permission_prompt" {
+                let reason = "等待权限审批"
+                return (.needsInput(reason: reason, stamp: hook.ts), reason)
+            }
+            if nType == "elicitation_dialog" {
+                let reason = "等待你选择/输入"
+                return (.needsInput(reason: reason, stamp: hook.ts), reason)
+            }
+            return (.idle(stamp: hook.ts), "")
+        case "UserPromptSubmit", "PreToolUse", "PostToolUse":
+            // Guard against orphaned running hooks when Claude Code crashes or is terminated abruptly
+            if age <= 600 {
+                return (.running, "正在运行中")
+            }
+            return (.idle(stamp: hook.ts), "")
+        case "Stop":
+            return (.completed(stamp: hook.ts), "已完成，待查看")
+        case "SessionEnd":
+            return (.idle(stamp: hook.ts), "")
+        default:
+            return (.idle(stamp: hook.ts), "")
+        }
+    }
+
+    public static func parseSessionTail(
+        lines: [String],
+        fileMtime: TimeInterval,
+        now: Date = Date()
+    ) -> (status: RawConversationStatus, subtitle: String, title: String?) {
+        var title: String? = extractTitleFromLines(lines)
+        var lastMeaningfulType: String?
+        var lastSubtype: String?
+        var lastStopReason: String?
+        var lastToolNames: [String] = []
+        var lastTs: TimeInterval = fileMtime
+
+        for line in lines {
+            guard let data = line.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                continue
+            }
+            let type = (obj["type"] as? String) ?? ""
+            let subtype = obj["subtype"] as? String
+
+            if let ts = DateParsing.parse(obj["timestamp"] as? String)?.timeIntervalSince1970 {
+                lastTs = ts
+            }
+
+            if title == nil, type == "last-prompt", let lp = obj["lastPrompt"] as? String, !lp.isEmpty {
+                title = lp
+            }
+
+            if ["user", "assistant", "system"].contains(type) {
+                lastMeaningfulType = type
+                lastSubtype = subtype
+
+                if type == "assistant", let msg = obj["message"] as? [String: Any] {
+                    lastStopReason = msg["stop_reason"] as? String
+                    var names: [String] = []
+                    if let content = msg["content"] as? [[String: Any]] {
+                        for item in content where (item["type"] as? String) == "tool_use" {
+                            if let name = item["name"] as? String {
+                                names.append(name)
+                            }
+                        }
+                    }
+                    lastToolNames = names
+                } else {
+                    lastStopReason = nil
+                    lastToolNames = []
+                }
+            }
+        }
+
+        if lastMeaningfulType == "assistant" {
+            if lastToolNames.contains(where: { $0 == "AskUserQuestion" || $0 == "ExitPlanMode" }) {
+                let reason = lastToolNames.contains("ExitPlanMode") ? "等待你审批计划" : "等待你选择/回答"
+                return (.needsInput(reason: reason, stamp: lastTs), reason, title)
+            }
+            if lastStopReason == "end_turn" || lastStopReason == "stop_sequence" {
+                return (.completed(stamp: lastTs), "已完成，待查看", title)
+            }
+            if lastStopReason == "tool_use" || lastStopReason == nil {
+                if now.timeIntervalSince1970 - fileMtime <= 600 {
+                    return (.running, "正在执行工具", title)
+                }
+                return (.idle(stamp: lastTs), "", title)
+            }
+        }
+
+        if lastMeaningfulType == "system" && lastSubtype == "stop_hook_summary" {
+            return (.completed(stamp: lastTs), "已完成，待查看", title)
+        }
+
+        if lastMeaningfulType == "user" {
+            if now.timeIntervalSince1970 - fileMtime <= 600 {
+                return (.running, "正在生成回复", title)
+            }
+        }
+
+        return (.idle(stamp: lastTs), "", title)
+    }
+
+    public static func extractTitleFromLines(_ lines: [String]) -> String? {
+        var customTitle: String?
+        var lastPrompt: String?
+        var firstUserText: String?
+
+        for line in lines {
+            guard let data = line.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                continue
+            }
+            let type = (obj["type"] as? String) ?? ""
+            if type == "custom-title" {
+                if let t = (obj["customTitle"] as? String) ?? (obj["title"] as? String), !t.isEmpty {
+                    customTitle = t
+                }
+            } else if type == "last-prompt" {
+                if let p = obj["lastPrompt"] as? String, !p.isEmpty {
+                    lastPrompt = p
+                }
+            } else if firstUserText == nil, type == "user", let msg = obj["message"] as? [String: Any] {
+                if let text = msg["content"] as? String, !text.isEmpty {
+                    firstUserText = text
+                } else if let arr = msg["content"] as? [[String: Any]] {
+                    for part in arr where (part["type"] as? String) == "text" {
+                        if let t = part["text"] as? String, !t.isEmpty {
+                            firstUserText = t
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        return customTitle ?? lastPrompt ?? firstUserText
+    }
+
+    private static func prettyProjectName(folderName: String) -> String? {
+        let trimmed = folderName.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        guard !trimmed.isEmpty else { return nil }
+        let parts = trimmed.split(separator: "-", omittingEmptySubsequences: true)
+        return parts.last.map(String.init)
+    }
+}
