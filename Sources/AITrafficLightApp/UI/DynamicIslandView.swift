@@ -82,6 +82,9 @@ struct DynamicIslandView: View {
 
     @State private var draftDisabledApps: Set<AIApp> = []
     @State private var draftPushConfig: RemotePushConfig = RemotePushConfig()
+    @State private var isHeroCoffeeHovered: Bool = false
+    @State private var heroRippleScale: CGFloat = 0.84
+    @State private var heroRippleOpacity: Double = 0.0
 
     private var islandSize: CGSize {
         if coordinator.isDrawerOpen {
@@ -138,8 +141,14 @@ struct DynamicIslandView: View {
                 expandedContent
                     .transition(
                         .asymmetric(
-                            insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)),
-                            removal: .opacity
+                            insertion: .modifier(
+                                active: LiquidBlurModifier(blur: 4.0, scale: 0.965, opacity: 0.0),
+                                identity: LiquidBlurModifier(blur: 0.0, scale: 1.0, opacity: 1.0)
+                            ),
+                            removal: .modifier(
+                                active: LiquidBlurModifier(blur: 2.5, scale: 0.98, opacity: 0.0),
+                                identity: LiquidBlurModifier(blur: 0.0, scale: 1.0, opacity: 1.0)
+                            )
                         )
                     )
                     .overlay(alignment: .topTrailing) {
@@ -226,14 +235,15 @@ struct DynamicIslandView: View {
         .padding(.top, fused ? 0 : 8)
         .animation(
             coordinator.isDrawerOpen
-                ? .spring(response: 0.24, dampingFraction: 0.84)
-                : .spring(response: 0.20, dampingFraction: 0.88),
+                ? .spring(response: 0.27, dampingFraction: 0.84)
+                : .spring(response: 0.21, dampingFraction: 0.90),
             value: coordinator.isDrawerOpen
         )
-        .animation(.spring(response: 0.14, dampingFraction: 0.78), value: coordinator.isHoverAnticipating)
-        .animation(.spring(response: 0.24, dampingFraction: 0.85), value: coordinator.selectedFilter)
-        .animation(.spring(response: 0.25, dampingFraction: 0.85), value: coordinator.effectiveTasks.count)
-        .animation(.spring(response: 0.25, dampingFraction: 0.85), value: coordinator.filteredTasks.count)
+        .animation(.easeInOut(duration: 0.36), value: mood)
+        .animation(.spring(response: 0.14, dampingFraction: 0.80), value: coordinator.isHoverAnticipating)
+        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: coordinator.selectedFilter)
+        .animation(.spring(response: 0.25, dampingFraction: 0.86), value: coordinator.effectiveTasks.count)
+        .animation(.spring(response: 0.25, dampingFraction: 0.86), value: coordinator.filteredTasks.count)
         .animation(.spring(response: 0.20, dampingFraction: 0.88), value: coordinator.isMoreMenuOpen)
         .animation(.spring(response: 0.22, dampingFraction: 0.86), value: coordinator.isPlatformPickerOpen)
         .animation(.spring(response: 0.22, dampingFraction: 0.86), value: coordinator.isUsagePopoverOpen)
@@ -342,8 +352,11 @@ struct DynamicIslandView: View {
                     size: 27,
                     stageWidth: 84,
                     isCompactStage: true,
-                    allowExcursionHandoff: true,
+                    allowExcursionHandoff: false,
                     pokeNonce: coordinator.pokeNonce,
+                    sharedLastPokeTime: coordinator.lastPokeTimestamp,
+                    sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
+                    sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
                     isPaused: !coordinator.isIslandVisible,
                     timelineInterval: coordinator.animationTimelineInterval(for: mood),
                     useCustomTimelineInterval: true,
@@ -402,8 +415,11 @@ struct DynamicIslandView: View {
                     size: 27,
                     stageWidth: 54,
                     isCompactStage: true,
-                    allowExcursionHandoff: true,
+                    allowExcursionHandoff: false,
                     pokeNonce: coordinator.pokeNonce,
+                    sharedLastPokeTime: coordinator.lastPokeTimestamp,
+                    sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
+                    sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
                     isPaused: !coordinator.isIslandVisible,
                     timelineInterval: coordinator.animationTimelineInterval(for: mood),
                     useCustomTimelineInterval: true,
@@ -528,20 +544,37 @@ struct DynamicIslandView: View {
         return HStack(spacing: 12) {
             Button {
                 coordinator.pokeCompanion()
+                heroRippleScale = 0.84
+                heroRippleOpacity = 0.45
+                withAnimation(.easeOut(duration: 0.48)) {
+                    heroRippleScale = 1.18
+                    heroRippleOpacity = 0.0
+                }
             } label: {
                 ZStack {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.white.opacity(0.055))
+                        .fill(Color.white.opacity(isHeroCoffeeHovered ? 0.085 : 0.055))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.55)
+                                .strokeBorder(
+                                    Color.white.opacity(isHeroCoffeeHovered ? 0.22 : 0.10),
+                                    lineWidth: isHeroCoffeeHovered ? 0.7 : 0.55
+                                )
                         )
+
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(coordinator.theme.chipAccent.opacity(heroRippleOpacity), lineWidth: 1.1)
+                        .scaleEffect(heroRippleScale)
+                        .allowsHitTesting(false)
 
                     CompanionRendererView(
                         theme: coordinator.theme,
                         mood: mood,
                         size: 44,
                         pokeNonce: coordinator.pokeNonce,
+                        sharedLastPokeTime: coordinator.lastPokeTimestamp,
+                        sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
+                        sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
                         isPaused: !coordinator.isIslandVisible,
                         timelineInterval: coordinator.animationTimelineInterval(for: mood),
                         useCustomTimelineInterval: true,
@@ -550,8 +583,10 @@ struct DynamicIslandView: View {
                     )
                 }
                 .frame(width: 50, height: 50)
+                .animation(.easeOut(duration: 0.15), value: isHeroCoffeeHovered)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactileScaleButtonStyle(pressedScale: 0.91))
+            .onHover { isHeroCoffeeHovered = $0 }
             .help("点一下咖啡，召唤小智彩蛋")
 
             VStack(alignment: .leading, spacing: 3.5) {
@@ -573,7 +608,7 @@ struct DynamicIslandView: View {
                             .font(.system(size: 11, weight: .medium, design: .rounded))
                             .foregroundStyle(coordinator.theme.chipAccent)
                             .lineLimit(1)
-                            .transition(.opacity)
+                            .transition(.opacity.combined(with: .offset(y: 2)))
                     } else {
                         Text(
                             coordinator.theme.subtitle(
@@ -586,6 +621,7 @@ struct DynamicIslandView: View {
                         .font(.system(size: 11, weight: .regular))
                         .foregroundStyle(.white.opacity(0.48))
                         .lineLimit(1)
+                        .transition(.opacity)
                     }
 
                     if coordinator.selectedFilter != .all {
@@ -602,6 +638,7 @@ struct DynamicIslandView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .animation(.easeInOut(duration: 0.20), value: coordinator.pokeToastText)
             }
 
             Spacer(minLength: 4)
@@ -641,7 +678,7 @@ struct DynamicIslandView: View {
                             in: Circle()
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileScaleButtonStyle(pressedScale: 0.90))
                 .help("更多设置（平台 / 用量 / 推送 / 停靠 / 权限）")
 
                 Button(action: onClose) {
@@ -651,7 +688,7 @@ struct DynamicIslandView: View {
                         .frame(width: 24, height: 24)
                         .background(Color.white.opacity(0.06), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileScaleButtonStyle(pressedScale: 0.90))
                 .help("收起 (Esc)")
             }
         }
@@ -745,7 +782,7 @@ struct DynamicIslandView: View {
     }
 
     private func moreMenuNavRow(icon: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        MoreMenuRowView(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 10.5))
@@ -764,9 +801,7 @@ struct DynamicIslandView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 
     private func moreMenuActionRow(
@@ -776,7 +811,7 @@ struct DynamicIslandView: View {
         detailTint: Color? = nil,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        MoreMenuRowView(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 10.5))
@@ -794,9 +829,7 @@ struct DynamicIslandView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5.5)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 
     private var filterBar: some View {
@@ -2065,16 +2098,43 @@ private struct UpstreamTrafficLightsRow: View {
         }
         .fixedSize(horizontal: true, vertical: false)
         .onAppear {
-            guard staticTime == nil else { return }
-            withAnimation(.easeInOut(duration: 0.72).repeatForever(autoreverses: true)) {
-                redPulse = true
+            syncLightPulses()
+        }
+        .onChange(of: coordinator.redCount > 0) { _, _ in syncLightPulses() }
+        .onChange(of: coordinator.yellowCount > 0) { _, _ in syncLightPulses() }
+        .onChange(of: coordinator.greenCount > 0) { _, _ in syncLightPulses() }
+    }
+
+    private func syncLightPulses() {
+        guard staticTime == nil else { return }
+        if coordinator.redCount > 0 {
+            if !redPulse {
+                withAnimation(.easeInOut(duration: 0.76).repeatForever(autoreverses: true)) {
+                    redPulse = true
+                }
             }
-            withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: true)) {
-                yellowBreathe = true
+        } else if redPulse {
+            withAnimation(.easeOut(duration: 0.18)) { redPulse = false }
+        }
+
+        if coordinator.yellowCount > 0 {
+            if !yellowBreathe {
+                withAnimation(.easeInOut(duration: 1.40).repeatForever(autoreverses: true)) {
+                    yellowBreathe = true
+                }
             }
-            withAnimation(.easeInOut(duration: 0.82).repeatForever(autoreverses: true)) {
-                greenPulse = true
+        } else if yellowBreathe {
+            withAnimation(.easeOut(duration: 0.18)) { yellowBreathe = false }
+        }
+
+        if coordinator.greenCount > 0 {
+            if !greenPulse {
+                withAnimation(.easeInOut(duration: 0.88).repeatForever(autoreverses: true)) {
+                    greenPulse = true
+                }
             }
+        } else if greenPulse {
+            withAnimation(.easeOut(duration: 0.18)) { greenPulse = false }
         }
     }
 }
@@ -2091,6 +2151,7 @@ private struct UpstreamLightPillButton: View {
     let action: () -> Void
 
     @State private var isHovered = false
+    @State private var bumpScale: CGFloat = 1.0
 
     var body: some View {
         let dotSize: CGFloat = compact ? 17 : 19
@@ -2122,13 +2183,15 @@ private struct UpstreamLightPillButton: View {
                             Text(count > 99 ? "99+" : "\(count)")
                                 .font(.system(size: compact ? 10.5 : 11.5, weight: .heavy, design: .rounded))
                                 .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                                 .foregroundStyle(numberColor)
                                 .padding(.horizontal, 1.5)
+                                .animation(.spring(response: 0.24, dampingFraction: 0.80), value: count)
                         }
                     }
-                    .scaleEffect(isAnimating ? 1.04 : 1.0)
+                    .scaleEffect((isAnimating ? 1.04 : 1.0) * bumpScale)
             }
             .frame(width: dotSize + 2, height: dotSize + 2)
             .background(
@@ -2139,11 +2202,24 @@ private struct UpstreamLightPillButton: View {
                             : (isHovered ? Color.white.opacity(0.10) : Color.clear)
                     )
             )
+            .animation(.easeOut(duration: 0.14), value: isHovered)
+            .animation(.easeInOut(duration: 0.22), value: isActive)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactileScaleButtonStyle(pressedScale: 0.88))
         .help(helpText)
         .onHover { hovering in
             isHovered = hovering
+        }
+        .onChange(of: count) { oldVal, newVal in
+            guard newVal > oldVal else { return }
+            withAnimation(.spring(response: 0.18, dampingFraction: 0.56)) {
+                bumpScale = 1.16
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.78)) {
+                    bumpScale = 1.0
+                }
+            }
         }
     }
 }
@@ -2282,7 +2358,8 @@ private struct IslandTaskRow: View {
             } else {
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(isHovered ? 0.72 : 0.30))
+                    .foregroundStyle(.white.opacity(isHovered ? 0.78 : 0.30))
+                    .offset(x: isHovered ? 1.4 : 0, y: isHovered ? -1.4 : 0)
             }
         }
         .padding(.horizontal, 11)
@@ -2290,12 +2367,13 @@ private struct IslandTaskRow: View {
         .frame(height: IslandMetrics.taskRowHeight)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.white.opacity(isHovered ? 0.085 : 0.04))
+                .fill(Color.white.opacity(isHovered ? 0.088 : 0.04))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.white.opacity(isHovered ? 0.12 : 0.06), lineWidth: 0.5)
+                .strokeBorder(Color.white.opacity(isHovered ? 0.14 : 0.06), lineWidth: 0.5)
         )
+        .animation(.easeOut(duration: 0.14), value: isHovered)
         .onHover { isHovered = $0 }
     }
 
@@ -2326,5 +2404,51 @@ private struct IslandTaskRow: View {
         if seconds < 3600 { return "\(seconds / 60)分钟前" }
         if seconds < 86_400 { return "\(seconds / 3600)小时前" }
         return "\(seconds / 86_400)天前"
+    }
+}
+
+// MARK: - Unified Minimalist Motion Primitives
+
+private struct LiquidBlurModifier: ViewModifier {
+    let blur: CGFloat
+    let scale: CGFloat
+    let opacity: Double
+
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: blur)
+            .scaleEffect(scale, anchor: .top)
+            .opacity(opacity)
+    }
+}
+
+private struct TactileScaleButtonStyle: ButtonStyle {
+    var pressedScale: CGFloat = 0.92
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? pressedScale : 1.0)
+            .animation(.spring(response: 0.18, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+private struct MoreMenuRowView<Content: View>: View {
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.white.opacity(isHovered ? 0.085 : 0.0))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .onHover { isHovered = $0 }
     }
 }

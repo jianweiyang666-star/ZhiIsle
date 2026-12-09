@@ -8,7 +8,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let coordinator = MonitorCoordinator()
     private var islandPanel: DynamicIslandPanel!
-    private var perimeterOverlayPanel: PerimeterOverlayPanel!
+    private var perimeterOverlayPanel: PerimeterOverlayPanel?
     private var statusItem: NSStatusItem!
     private var globalClickMonitor: Any?
     private var globalMouseMonitor: Any?
@@ -176,14 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func setupPerimeterOverlayPanel() {
-        let overlayRect = perimeterOverlayFrame(for: islandPanel.frame)
-        perimeterOverlayPanel = PerimeterOverlayPanel(contentRect: overlayRect)
-
-        let overlayView = WhalePerimeterOverlayView(coordinator: coordinator)
-        let hosting = NSHostingView(rootView: overlayView)
-        hosting.frame = NSRect(origin: .zero, size: overlayRect.size)
-        hosting.autoresizingMask = [.width, .height]
-        perimeterOverlayPanel.contentView = hosting
+        // Minimalist in-notch design: downward perimeter excursion is permanently disabled,
+        // so we avoid allocating an extra transparent NSPanel or 120Hz TimelineView.
+        perimeterOverlayPanel = nil
     }
 
     private func perimeterOverlayFrame(for baseFrame: NSRect) -> NSRect {

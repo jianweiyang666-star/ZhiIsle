@@ -125,14 +125,18 @@ struct CompanionRendererView: View {
     var isCompactStage: Bool = false
     var allowExcursionHandoff: Bool = false
     var pokeNonce: Int = 0
+    var sharedLastPokeTime: TimeInterval? = nil
+    var sharedLastMoodCameoTime: TimeInterval? = nil
+    var sharedLastDoneEnteredTime: TimeInterval? = nil
     var isPaused: Bool = false
     var timelineInterval: TimeInterval? = nil
     var useCustomTimelineInterval: Bool = false
     var staticTime: Double? = nil
     var forceEasterEgg: Bool = false
 
-    @State private var lastPokeTime: TimeInterval = -100
-    @State private var lastMoodCameoTime: TimeInterval = -100
+    @State private var localLastPokeTime: TimeInterval = -100
+    @State private var localLastMoodCameoTime: TimeInterval = -100
+    @State private var localLastDoneEnteredTime: TimeInterval = -100
 
     private static let pokeCameoDuration: Double = 4.2
     private static let moodCameoDuration: Double = 3.8
@@ -143,78 +147,139 @@ struct CompanionRendererView: View {
         let effectiveWidth = stageWidth ?? size
         Group {
             if let staticTime {
-                canvasView(time: staticTime, pokeAge: forceEasterEgg ? 0.8 : 99, moodCameoAge: 99)
+                canvasView(
+                    time: staticTime,
+                    pokeAge: forceEasterEgg ? 0.8 : 99,
+                    moodCameoAge: 99,
+                    doneAge: mood == .done ? 0.52 : 99
+                )
             } else {
                 let resolvedInterval = useCustomTimelineInterval
                     ? timelineInterval
-                    : (mood == .idle ? 0.0155 : nil)
+                    : (mood == .idle ? 0.033 : nil)
                 TimelineView(.animation(minimumInterval: resolvedInterval, paused: isPaused)) { timeline in
                     let now = timeline.date.timeIntervalSinceReferenceDate
-                    let pokeAge = now - lastPokeTime
-                    let moodCameoAge = now - lastMoodCameoTime
-                    canvasView(time: now, pokeAge: pokeAge, moodCameoAge: moodCameoAge)
+                    let pokeOrigin = sharedLastPokeTime ?? localLastPokeTime
+                    let moodOrigin = sharedLastMoodCameoTime ?? localLastMoodCameoTime
+                    let doneOrigin = sharedLastDoneEnteredTime ?? localLastDoneEnteredTime
+                    canvasView(
+                        time: now,
+                        pokeAge: now - pokeOrigin,
+                        moodCameoAge: now - moodOrigin,
+                        doneAge: now - doneOrigin
+                    )
                 }
             }
         }
         .frame(width: effectiveWidth, height: size)
         .onChange(of: pokeNonce) { _, _ in
-            lastPokeTime = Date().timeIntervalSinceReferenceDate
+            if sharedLastPokeTime == nil {
+                localLastPokeTime = Date().timeIntervalSinceReferenceDate
+            }
         }
         .onChange(of: mood) { oldMood, newMood in
-            // Brief XiaoZhi greeting cameo inside the notch wing when a task finishes or needs confirmation
-            if isCompactStage && oldMood != newMood && (newMood == .attention || newMood == .done) {
-                lastMoodCameoTime = Date().timeIntervalSinceReferenceDate
+            if oldMood != newMood {
+                let now = Date().timeIntervalSinceReferenceDate
+                if sharedLastMoodCameoTime == nil && isCompactStage && (newMood == .attention || newMood == .done) {
+                    localLastMoodCameoTime = now
+                }
+                if sharedLastDoneEnteredTime == nil && newMood == .done {
+                    localLastDoneEnteredTime = now
+                }
             }
         }
     }
 
     private struct CameoState {
         let alpha: Double
+        let entryProgress: Double
+        let exitProgress: Double
         let localProgress: Double
         let isClickSummoned: Bool
         let isHorizontalSprint: Bool
     }
 
+    private static func smoothstep(_ t: Double) -> Double {
+        let x = min(1, max(0, t))
+        return x * x * (3.0 - 2.0 * x)
+    }
+
+    /// Restrained Apple-like underdamped spring curve (`0 -> ~1.06 -> 1.0`) for tactile cameo pop-in.
+    private static func springEntryScale(_ progress: Double) -> CGFloat {
+        let p = min(1, max(0, progress))
+        if p >= 1 { return 1.0 }
+        let damped = 1.0 - exp(-6.8 * p) * cos(p * 8.4)
+        return CGFloat(0.74 + 0.26 * damped)
+    }
+
     private func evaluateCameo(time: Double, pokeAge: Double, moodCameoAge: Double, w: CGFloat, s: CGFloat) -> CameoState {
-        func smoothEnvelope(age: Double, duration: Double, fadeIn: Double = 0.24, fadeOut: Double = 0.45) -> Double {
-            guard age >= 0 && age < duration else { return 0 }
+        func buildState(
+            age: Double,
+            duration: Double,
+            fadeIn: Double,
+            fadeOut: Double,
+            isClick: Bool,
+            sprint: Bool
+        ) -> CameoState? {
+            guard age >= 0 && age < duration else { return nil }
+            let entry = min(1.0, age / max(0.01, fadeIn))
+            let exit = age > (duration - fadeOut)
+                ? min(1.0, max(0.0, (age - (duration - fadeOut)) / max(0.01, fadeOut)))
+                : 0.0
+            let alpha: Double
             if age < fadeIn {
-                let p = age / fadeIn
-                return p * p * (3.0 - 2.0 * p)
+                alpha = Self.smoothstep(entry)
+            } else if exit > 0 {
+                alpha = 1.0 - Self.smoothstep(exit)
+            } else {
+                alpha = 1.0
             }
-            if age > duration - fadeOut {
-                let p = max(0, (duration - age) / fadeOut)
-                return p * p * (3.0 - 2.0 * p)
-            }
-            return 1.0
+            guard alpha > 0.008 else { return nil }
+            return CameoState(
+                alpha: alpha,
+                entryProgress: entry,
+                exitProgress: exit,
+                localProgress: min(1, max(0, age / duration)),
+                isClickSummoned: isClick,
+                isHorizontalSprint: sprint
+            )
         }
 
         if forceEasterEgg {
             let sprint = isCompactStage && mood == .working && w > s * 1.6
-            return CameoState(alpha: 1.0, localProgress: 0.45, isClickSummoned: !isCompactStage, isHorizontalSprint: sprint)
+            return CameoState(
+                alpha: 1.0,
+                entryProgress: 1.0,
+                exitProgress: 0.0,
+                localProgress: 0.45,
+                isClickSummoned: !isCompactStage,
+                isHorizontalSprint: sprint
+            )
         }
 
-        // 1. User click-to-summon Easter Egg (highest priority!)
-        let pokeAlpha = smoothEnvelope(age: pokeAge, duration: Self.pokeCameoDuration, fadeIn: 0.22, fadeOut: 0.48)
-        if pokeAlpha > 0.01 {
-            return CameoState(
-                alpha: pokeAlpha,
-                localProgress: min(1, max(0, pokeAge / Self.pokeCameoDuration)),
-                isClickSummoned: true,
-                isHorizontalSprint: false
-            )
+        // 1. User click-to-summon Easter Egg (highest priority, synchronized across compact & expanded!)
+        if let pokeState = buildState(
+            age: pokeAge,
+            duration: Self.pokeCameoDuration,
+            fadeIn: 0.30,
+            fadeOut: 0.46,
+            isClick: true,
+            sprint: false
+        ) {
+            return pokeState
         }
 
         // 2. Status-change brief greeting cameo in compact notch bar
         if isCompactStage {
-            let moodAlpha = smoothEnvelope(age: moodCameoAge, duration: Self.moodCameoDuration, fadeIn: 0.28, fadeOut: 0.50)
-            if moodAlpha > 0.01 {
-                return CameoState(
-                    alpha: moodAlpha,
-                    localProgress: min(1, max(0, moodCameoAge / Self.moodCameoDuration)),
-                    isClickSummoned: false,
-                    isHorizontalSprint: false
-                )
+            if let moodState = buildState(
+                age: moodCameoAge,
+                duration: Self.moodCameoDuration,
+                fadeIn: 0.32,
+                fadeOut: 0.48,
+                isClick: false,
+                sprint: false
+            ) {
+                return moodState
             }
 
             // 3. Occasional automatic cameo inside the left notch wing (every 48s for 5.5s)
@@ -225,50 +290,94 @@ struct CompanionRendererView: View {
             let start = cycle - win
             if c >= start {
                 let age = c - start
-                let autoAlpha = smoothEnvelope(age: age, duration: win, fadeIn: 0.42, fadeOut: 0.48)
                 let cycleIdx = Int(floor(time / cycle))
                 let sprint = (mood == .working) && (abs(cycleIdx) % 2 == 1) && (w > s * 1.6)
-                return CameoState(
-                    alpha: autoAlpha,
-                    localProgress: min(1, max(0, age / win)),
-                    isClickSummoned: false,
-                    isHorizontalSprint: sprint
-                )
+                if let autoState = buildState(
+                    age: age,
+                    duration: win,
+                    fadeIn: 0.38,
+                    fadeOut: 0.48,
+                    isClick: false,
+                    sprint: sprint
+                ) {
+                    return autoState
+                }
             }
         }
 
-        return CameoState(alpha: 0, localProgress: 0, isClickSummoned: false, isHorizontalSprint: false)
+        return CameoState(
+            alpha: 0,
+            entryProgress: 0,
+            exitProgress: 0,
+            localProgress: 0,
+            isClickSummoned: false,
+            isHorizontalSprint: false
+        )
     }
 
-    private func canvasView(time: Double, pokeAge: Double, moodCameoAge: Double) -> some View {
+    private func canvasView(time: Double, pokeAge: Double, moodCameoAge: Double, doneAge: Double) -> some View {
         Canvas(opaque: false, rendersAsynchronously: false) { ctx, canvasSize in
             let s = min(canvasSize.width, canvasSize.height)
             let w = canvasSize.width
+            let u = s / 36.0
             let cameo = evaluateCameo(time: time, pokeAge: pokeAge, moodCameoAge: moodCameoAge, w: w, s: s)
 
-            // 1. Default 4-State Artisan Pour-Over Coffee Cup
-            let coffeeAlpha = max(0, 1.0 - cameo.alpha * 1.15)
+            // 1. Default 4-State Artisan Pour-Over Coffee Cup (gently settles downward as XiaoZhi rises)
+            let coffeeAlpha = max(0, 1.0 - cameo.alpha * 1.25)
             if coffeeAlpha > 0.01 {
                 ctx.drawLayer { coffeeCtx in
                     coffeeCtx.opacity = coffeeAlpha
-                    let scaleDown = CGFloat(1.0 - cameo.alpha * 0.14)
-                    coffeeCtx.translateBy(x: w * 0.5, y: s * 0.54)
+                    let retreat = CGFloat(cameo.alpha)
+                    let scaleDown = 1.0 - retreat * 0.20
+                    let dropY = retreat * 2.4 * u
+                    coffeeCtx.translateBy(x: w * 0.5, y: s * 0.54 + dropY)
                     coffeeCtx.scaleBy(x: scaleDown, y: scaleDown)
                     coffeeCtx.translateBy(x: -w * 0.5, y: -s * 0.54)
-                    drawArtisanCoffeeCup(ctx: &coffeeCtx, cx: w * 0.5, cy: s * 0.55, s: s, t: time, mood: mood)
+                    drawArtisanCoffeeCup(
+                        ctx: &coffeeCtx,
+                        cx: w * 0.5,
+                        cy: s * 0.55,
+                        s: s,
+                        t: time,
+                        mood: mood,
+                        doneAge: doneAge
+                    )
                 }
             }
 
             // 2. Occasional / Click-Summoned XiaoZhi Easter Egg (100% strictly inside the notch/card box!)
             if cameo.alpha > 0.01 {
-                let hopPop: CGFloat = cameo.isClickSummoned && pokeAge >= 0 && pokeAge < 0.65
-                    ? CGFloat(sin((pokeAge / 0.65) * .pi)) * 0.085
+                // Soft warm espresso halo bloom during entrance
+                if cameo.entryProgress > 0.02 && cameo.entryProgress < 0.98 {
+                    let haloEnv = sin(cameo.entryProgress * .pi)
+                    let haloR = s * CGFloat(0.32 + 0.18 * cameo.entryProgress)
+                    ctx.fill(
+                        Path(ellipseIn: CGRect(x: w * 0.5 - haloR, y: s * 0.52 - haloR, width: haloR * 2, height: haloR * 2)),
+                        with: .radialGradient(
+                            Gradient(colors: [
+                                Color(red: 0.95, green: 0.78, blue: 0.56).opacity(0.22 * haloEnv),
+                                .clear
+                            ]),
+                            center: CGPoint(x: w * 0.5, y: s * 0.52),
+                            startRadius: s * 0.04,
+                            endRadius: haloR
+                        )
+                    )
+                }
+
+                let hopPop: CGFloat = cameo.isClickSummoned && pokeAge >= 0 && pokeAge < 0.58
+                    ? CGFloat(sin((pokeAge / 0.58) * .pi)) * 0.075
                     : 0
-                let entryScale = CGFloat(0.86 + 0.14 * cameo.alpha)
+                let entryScale = Self.springEntryScale(cameo.entryProgress)
+                let exitScale = CGFloat(1.0 - 0.16 * Self.smoothstep(cameo.exitProgress))
+                let combinedScale = entryScale * exitScale
+                let entryRiseY = CGFloat((1.0 - Self.smoothstep(cameo.entryProgress)) * 3.0) * u
+                let exitDropY = CGFloat(Self.smoothstep(cameo.exitProgress) * 2.2) * u
+
                 ctx.drawLayer { petCtx in
                     petCtx.opacity = cameo.alpha
-                    petCtx.translateBy(x: w * 0.5, y: s * 0.54)
-                    petCtx.scaleBy(x: entryScale, y: entryScale)
+                    petCtx.translateBy(x: w * 0.5, y: s * 0.54 + entryRiseY + exitDropY)
+                    petCtx.scaleBy(x: combinedScale, y: combinedScale)
                     petCtx.translateBy(x: -w * 0.5, y: -s * 0.54)
                     drawXiaoZhiCameo(
                         ctx: &petCtx,
@@ -286,10 +395,18 @@ struct CompanionRendererView: View {
 
     // MARK: - 4-State Artisan Pour-Over Coffee Cup
 
-    private func drawArtisanCoffeeCup(ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, s: CGFloat, t: Double, mood: IslandMood) {
+    private func drawArtisanCoffeeCup(
+        ctx: inout GraphicsContext,
+        cx: CGFloat,
+        cy: CGFloat,
+        s: CGFloat,
+        t: Double,
+        mood: IslandMood,
+        doneAge: Double
+    ) {
         let u = s / 36.0 // normalized unit scale (1.0 at 36pt)
 
-        // Subtle tactile tremor for `.attention` (brief 0.36s tap-tap every 2.2s, calm the rest of the time)
+        // Restrained physical motion per mood
         var rattleRad: Double = 0
         var rattleX: CGFloat = 0
         var bobY: CGFloat = 0
@@ -297,25 +414,26 @@ struct CompanionRendererView: View {
         case .idle:
             bobY = 0
         case .working:
-            bobY = CGFloat(sin(t * 2.2)) * 0.55 * u
+            bobY = CGFloat(sin(t * 2.1)) * 0.45 * u
         case .attention:
-            let c = t.truncatingRemainder(dividingBy: 2.2)
-            let pos = c < 0 ? c + 2.2 : c
-            if pos < 0.38 {
-                let env = sin((pos / 0.38) * .pi)
-                rattleRad = sin(pos * 44.0) * 0.065 * env
-                rattleX = CGFloat(sin(pos * 44.0) * env) * 0.9 * u
+            let c = t.truncatingRemainder(dividingBy: 2.4)
+            let pos = c < 0 ? c + 2.4 : c
+            if pos < 0.36 {
+                let env = sin((pos / 0.36) * .pi)
+                rattleRad = sin(pos * 42.0) * 0.055 * env
+                rattleX = CGFloat(sin(pos * 42.0) * env) * 0.8 * u
             }
         case .done:
-            bobY = CGFloat(sin(t * 2.6)) * 0.7 * u
+            bobY = CGFloat(sin(t * 2.3)) * 0.55 * u
         }
 
         // Soft diffused mood backlight behind the cup (whisper-restrained Space-Gray harmony)
+        let idleBreath = 0.045 + 0.025 * (0.5 + 0.5 * sin(t * 0.78))
         let glowColor: Color = switch mood {
-        case .idle: Color.white.opacity(0.05)
+        case .idle: Color.white.opacity(idleBreath)
         case .working: Color(red: 0.90, green: 0.66, blue: 0.36).opacity(0.20)
-        case .attention: Color(red: 1.0, green: 0.36, blue: 0.38).opacity(0.24)
-        case .done: Color(red: 0.24, green: 0.86, blue: 0.56).opacity(0.22)
+        case .attention: Color(red: 1.0, green: 0.36, blue: 0.38).opacity(0.23)
+        case .done: Color(red: 0.24, green: 0.86, blue: 0.56).opacity(0.21)
         }
         let glowR = s * 0.44
         ctx.fill(
@@ -340,7 +458,7 @@ struct CompanionRendererView: View {
         saucer.addLine(to: CGPoint(x: cx + 7.2 * u, y: baseY + 1.8 * u))
         ctx.stroke(
             saucer,
-            with: .color(Color.white.opacity(mood == .idle ? 0.18 : 0.34)),
+            with: .color(Color.white.opacity(mood == .idle ? 0.19 : 0.34)),
             style: StrokeStyle(lineWidth: max(0.8, 1.15 * u), lineCap: .round)
         )
 
@@ -373,8 +491,9 @@ struct CompanionRendererView: View {
             // Ceramic cup body fill & stroke tailored per mood
             switch mood {
             case .idle:
+                let rimStrokeOpacity = 0.42 + 0.08 * (0.5 + 0.5 * sin(t * 0.78))
                 cupCtx.fill(cup, with: .color(Color.white.opacity(0.07)))
-                cupCtx.stroke(cup, with: .color(Color.white.opacity(0.46)), style: StrokeStyle(lineWidth: max(0.95, 1.35 * u), lineJoin: .round))
+                cupCtx.stroke(cup, with: .color(Color.white.opacity(rimStrokeOpacity)), style: StrokeStyle(lineWidth: max(0.95, 1.35 * u), lineJoin: .round))
 
             case .working:
                 cupCtx.fill(
@@ -388,13 +507,14 @@ struct CompanionRendererView: View {
                         endPoint: CGPoint(x: cupCenter.x, y: baseY)
                     )
                 )
-                // Warm amber coffee band inside cup
+                // Warm amber coffee band inside cup with gentle dual-harmonic pour-over ripple
                 var brew = Path()
-                let wave = CGFloat(sin(t * 3.8)) * 0.7 * u
+                let wave = CGFloat(sin(t * 3.4) * 0.62 + cos(t * 5.1) * 0.22) * u
+                let midDip = CGFloat(sin(t * 2.8 + 1.1) * 0.35) * u
                 brew.move(to: CGPoint(x: leftTop + 1.1 * u, y: rimY + 3.6 * u + wave))
                 brew.addQuadCurve(
                     to: CGPoint(x: rightTop - 1.1 * u, y: rimY + 3.6 * u - wave),
-                    control: CGPoint(x: cupCenter.x, y: rimY + 4.8 * u)
+                    control: CGPoint(x: cupCenter.x, y: rimY + 4.7 * u + midDip)
                 )
                 brew.addLine(to: CGPoint(x: rightBot - 0.8 * u, y: baseY - 0.8 * u))
                 brew.addLine(to: CGPoint(x: leftBot + 0.8 * u, y: baseY - 0.8 * u))
@@ -438,6 +558,46 @@ struct CompanionRendererView: View {
                         endPoint: CGPoint(x: cupCenter.x, y: baseY)
                     )
                 )
+
+                // Restrained champagne-gold diagonal specular shimmer sweep on completion (and soft periodic echo)
+                let shimmerCycle: Double = 8.5
+                let periodicPhase = (t.truncatingRemainder(dividingBy: shimmerCycle) + shimmerCycle).truncatingRemainder(dividingBy: shimmerCycle)
+                let shimmerProgress: Double?
+                if doneAge >= 0 && doneAge < 1.15 {
+                    shimmerProgress = doneAge / 1.15
+                } else if periodicPhase < 1.05 {
+                    shimmerProgress = periodicPhase / 1.05
+                } else {
+                    shimmerProgress = nil
+                }
+                if let sp = shimmerProgress {
+                    let eased = Self.smoothstep(sp)
+                    let bandCenterX = leftTop - cupW * 0.45 + CGFloat(eased) * (cupW * 1.9)
+                    let bandW = cupW * 0.36
+                    cupCtx.drawLayer { shimmerCtx in
+                        shimmerCtx.clip(to: cup)
+                        var sheen = Path()
+                        sheen.move(to: CGPoint(x: bandCenterX - bandW * 0.5 + 3.0 * u, y: rimY))
+                        sheen.addLine(to: CGPoint(x: bandCenterX + bandW * 0.5 + 3.0 * u, y: rimY))
+                        sheen.addLine(to: CGPoint(x: bandCenterX + bandW * 0.5 - 3.0 * u, y: baseY))
+                        sheen.addLine(to: CGPoint(x: bandCenterX - bandW * 0.5 - 3.0 * u, y: baseY))
+                        sheen.closeSubpath()
+                        let sheenAlpha = 0.34 * sin(sp * .pi)
+                        shimmerCtx.fill(
+                            sheen,
+                            with: .linearGradient(
+                                Gradient(colors: [
+                                    .clear,
+                                    Color(red: 1.0, green: 0.96, blue: 0.82).opacity(sheenAlpha),
+                                    .clear
+                                ]),
+                                startPoint: CGPoint(x: bandCenterX - bandW * 0.6, y: rimY),
+                                endPoint: CGPoint(x: bandCenterX + bandW * 0.6, y: baseY)
+                            )
+                        )
+                    }
+                }
+
                 cupCtx.stroke(cup, with: .color(Color(red: 1.0, green: 0.98, blue: 0.94).opacity(0.94)), style: StrokeStyle(lineWidth: max(1.0, 1.45 * u), lineJoin: .round))
             }
 
@@ -475,52 +635,72 @@ struct CompanionRendererView: View {
             break
 
         case .working:
-            // 3 silky rising pour-over steam curls
+            // 3 silky rising pour-over steam curls with true 0 -> peak -> 0 fade (zero reset flicker!)
             for idx in 0..<3 {
                 let offset = CGFloat(idx - 1) * 4.2 * u
-                let phase = t * 2.5 + Double(idx) * 1.15
-                let rise = CGFloat((t * 0.55 + Double(idx) * 0.33).truncatingRemainder(dividingBy: 1.0))
+                let phase = t * 2.4 + Double(idx) * 1.15
+                let rawRise = (t * 0.48 + Double(idx) * 0.333).truncatingRemainder(dividingBy: 1.0)
+                let rise = rawRise < 0 ? rawRise + 1.0 : rawRise
                 let sx = cupCenter.x + offset
-                let y0 = rimY - 1.8 * u - rise * 1.8 * u
-                let y1 = y0 - (6.8 + CGFloat(idx == 1 ? 1.8 : 0)) * u
+                let y0 = rimY - 1.6 * u - CGFloat(rise) * 2.4 * u
+                let curlH = (6.4 + CGFloat(idx == 1 ? 1.8 : 0)) * u * CGFloat(0.78 + 0.22 * sin(rise * .pi))
+                let y1 = y0 - curlH
                 var steam = Path()
                 steam.move(to: CGPoint(x: sx, y: y0))
                 steam.addCurve(
-                    to: CGPoint(x: sx + CGFloat(sin(phase)) * 1.4 * u, y: y1),
-                    control1: CGPoint(x: sx - 1.6 * u, y: y0 - 2.4 * u),
-                    control2: CGPoint(x: sx + 1.6 * u, y: y0 - 4.8 * u)
+                    to: CGPoint(x: sx + CGFloat(sin(phase)) * 1.35 * u, y: y1),
+                    control1: CGPoint(x: sx - 1.55 * u, y: y0 - curlH * 0.36),
+                    control2: CGPoint(x: sx + 1.55 * u, y: y0 - curlH * 0.72)
                 )
-                let alpha = (0.38 + 0.36 * sin(phase)) * sin(Double(rise) * .pi)
-                ctx.stroke(
-                    steam,
-                    with: .color(Color(red: 1.0, green: 0.95, blue: 0.88).opacity(max(0.18, alpha))),
-                    style: StrokeStyle(lineWidth: max(0.85, 1.25 * u), lineCap: .round)
-                )
+                let bell = pow(sin(rise * .pi), 1.35)
+                let alpha = bell * (0.48 + 0.26 * (0.5 + 0.5 * sin(phase)))
+                if alpha > 0.015 {
+                    ctx.stroke(
+                        steam,
+                        with: .color(Color(red: 1.0, green: 0.95, blue: 0.88).opacity(alpha)),
+                        style: StrokeStyle(lineWidth: max(0.85, 1.22 * u), lineCap: .round)
+                    )
+                }
             }
 
         case .attention:
-            // Single brisk warning wisp + breathing coral-red dot perched cleanly at upper-right
-            let phase = t * 3.8
+            // Single brisk warning wisp + Apple-style heartbeat coral dot with soft expanding radar ring
+            let phase = t * 3.6
             var wisp = Path()
             let sx = cupCenter.x - 1.2 * u
             wisp.move(to: CGPoint(x: sx, y: rimY - 2.0 * u))
             wisp.addCurve(
-                to: CGPoint(x: sx + CGFloat(sin(phase)) * 1.3 * u, y: rimY - 8.8 * u),
-                control1: CGPoint(x: sx - 1.5 * u, y: rimY - 4.4 * u),
-                control2: CGPoint(x: sx + 1.5 * u, y: rimY - 6.6 * u)
+                to: CGPoint(x: sx + CGFloat(sin(phase)) * 1.25 * u, y: rimY - 8.6 * u),
+                control1: CGPoint(x: sx - 1.45 * u, y: rimY - 4.3 * u),
+                control2: CGPoint(x: sx + 1.45 * u, y: rimY - 6.5 * u)
             )
             ctx.stroke(
                 wisp,
-                with: .color(Color(red: 1.0, green: 0.72, blue: 0.70).opacity(0.68)),
-                style: StrokeStyle(lineWidth: max(0.9, 1.25 * u), lineCap: .round)
+                with: .color(Color(red: 1.0, green: 0.72, blue: 0.70).opacity(0.62)),
+                style: StrokeStyle(lineWidth: max(0.9, 1.22 * u), lineCap: .round)
             )
 
-            let pulse = CGFloat(0.88 + 0.18 * sin(t * 5.2))
-            let dotR = 2.6 * u * pulse
             let dotCenter = CGPoint(x: cupCenter.x + cupW * 0.42, y: rimY - 3.4 * u)
+            let beatCycle = (t.truncatingRemainder(dividingBy: 1.65) + 1.65).truncatingRemainder(dividingBy: 1.65) / 1.65
+            // Subtle double-beat pulse + expanding hairline halo ring
+            let pulseBump: Double = beatCycle < 0.22
+                ? sin((beatCycle / 0.22) * .pi) * 0.16
+                : (beatCycle >= 0.28 && beatCycle < 0.48 ? sin(((beatCycle - 0.28) / 0.20) * .pi) * 0.10 : 0)
+            let dotR = 2.55 * u * CGFloat(1.0 + pulseBump)
+
+            let ringR = dotR * CGFloat(1.0 + beatCycle * 2.15)
+            let ringAlpha = pow(max(0, 1.0 - beatCycle), 1.85) * 0.46
+            if ringAlpha > 0.02 {
+                ctx.stroke(
+                    Path(ellipseIn: CGRect(x: dotCenter.x - ringR, y: dotCenter.y - ringR, width: ringR * 2, height: ringR * 2)),
+                    with: .color(Color(red: 1.0, green: 0.36, blue: 0.38).opacity(ringAlpha)),
+                    style: StrokeStyle(lineWidth: max(0.75, 1.0 * u))
+                )
+            }
+
             ctx.fill(
-                Path(ellipseIn: CGRect(x: dotCenter.x - dotR * 1.9, y: dotCenter.y - dotR * 1.9, width: dotR * 3.8, height: dotR * 3.8)),
-                with: .color(Color(red: 1.0, green: 0.34, blue: 0.36).opacity(0.28))
+                Path(ellipseIn: CGRect(x: dotCenter.x - dotR * 1.85, y: dotCenter.y - dotR * 1.85, width: dotR * 3.7, height: dotR * 3.7)),
+                with: .color(Color(red: 1.0, green: 0.34, blue: 0.36).opacity(0.24))
             )
             ctx.fill(
                 Path(ellipseIn: CGRect(x: dotCenter.x - dotR, y: dotCenter.y - dotR, width: dotR * 2, height: dotR * 2)),
@@ -531,22 +711,22 @@ struct CompanionRendererView: View {
             // Soft fragrant aroma + 2 delicate twinkling completion sparkles
             for idx in 0..<2 {
                 let sx = cupCenter.x + CGFloat(idx == 0 ? -2.6 : 2.6) * u
-                let phase = t * 2.2 + Double(idx) * 1.3
+                let phase = t * 2.1 + Double(idx) * 1.3
                 var aroma = Path()
                 aroma.move(to: CGPoint(x: sx, y: rimY - 1.8 * u))
                 aroma.addCurve(
-                    to: CGPoint(x: sx + CGFloat(sin(phase)) * 1.1 * u, y: rimY - 7.8 * u),
-                    control1: CGPoint(x: sx - 1.2 * u, y: rimY - 4.0 * u),
-                    control2: CGPoint(x: sx + 1.2 * u, y: rimY - 5.8 * u)
+                    to: CGPoint(x: sx + CGFloat(sin(phase)) * 1.05 * u, y: rimY - 7.8 * u),
+                    control1: CGPoint(x: sx - 1.15 * u, y: rimY - 4.0 * u),
+                    control2: CGPoint(x: sx + 1.15 * u, y: rimY - 5.8 * u)
                 )
                 ctx.stroke(
                     aroma,
-                    with: .color(Color(red: 1.0, green: 0.94, blue: 0.78).opacity(0.56)),
+                    with: .color(Color(red: 1.0, green: 0.94, blue: 0.78).opacity(0.54)),
                     style: StrokeStyle(lineWidth: max(0.85, 1.15 * u), lineCap: .round)
                 )
             }
-            drawMiniStar(ctx: &ctx, center: CGPoint(x: cupCenter.x - 9.2 * u, y: rimY - 3.6 * u), radius: 2.5 * u, color: Color(red: 1.0, green: 0.88, blue: 0.50), t: t * 1.1)
-            drawMiniStar(ctx: &ctx, center: CGPoint(x: cupCenter.x + 9.6 * u, y: rimY - 5.0 * u), radius: 2.3 * u, color: Color(red: 0.32, green: 0.90, blue: 0.62), t: t * 1.1 + 1.4)
+            drawMiniStar(ctx: &ctx, center: CGPoint(x: cupCenter.x - 9.2 * u, y: rimY - 3.6 * u), radius: 2.5 * u, color: Color(red: 1.0, green: 0.88, blue: 0.50), t: t * 1.05)
+            drawMiniStar(ctx: &ctx, center: CGPoint(x: cupCenter.x + 9.6 * u, y: rimY - 5.0 * u), radius: 2.3 * u, color: Color(red: 0.32, green: 0.90, blue: 0.62), t: t * 1.05 + 1.4)
         }
     }
 
@@ -572,42 +752,73 @@ struct CompanionRendererView: View {
         var scaleX: CGFloat = 1.0
         var scaleY: CGFloat = 1.0
         var tiltRad: Double = 0
-        var flipX: CGFloat = 1.0
+        let flipX: CGFloat = 1.0
 
         if cameo.isHorizontalSprint, !actions.run.isEmpty {
-            // Adorable in-wing horizontal sprint strictly INSIDE the left notch wing (never drops below!)
+            // Adorable in-wing horizontal sprint strictly INSIDE the left notch wing:
+            // 0.00 -> 0.72 brisk 4-frame trot -> 0.72 -> 0.86 brake & settle into friendly mood pose -> fade out
             let travelSpan = max(0, (w - s) * 0.68)
             let p = cameo.localProgress
-            // Smooth glide from left -> right -> subtle pause
-            let runFrac = min(1.0, p / 0.88)
-            let ease = runFrac * runFrac * (3.0 - 2.0 * runFrac)
-            offsetX = CGFloat(ease - 0.5) * travelSpan
+            let runEnd = 0.72
+            let settleEnd = 0.86
 
-            let stridePhase = t * 9.5
-            let count = actions.run.count
-            let idx = Int(floor(stridePhase)) % count
-            let nextIdx = (idx + 1) % count
-            let frac = stridePhase - floor(stridePhase)
-            sprite = actions.run[idx]
-            if frac > 0.62 {
-                nextSprite = actions.run[nextIdx]
-                blend = (frac - 0.62) / 0.38
+            if p < runEnd {
+                let runFrac = p / runEnd
+                let ease = Self.smoothstep(runFrac)
+                offsetX = CGFloat(ease - 0.5) * travelSpan
+
+                let stridePhase = t * 9.2
+                let count = actions.run.count
+                let idx = Int(floor(stridePhase)) % count
+                let nextIdx = (idx + 1) % count
+                let frac = stridePhase - floor(stridePhase)
+                sprite = actions.run[idx]
+                if frac > 0.58 {
+                    nextSprite = actions.run[nextIdx]
+                    blend = (frac - 0.58) / 0.42
+                }
+                let gait = CGFloat(pow(abs(sin(stridePhase * 0.5 * .pi)), 1.25))
+                offsetY -= gait * s * 0.055
+                scaleX = 1.0 + (1.0 - gait) * 0.036 - gait * 0.022
+                scaleY = 1.0 - (1.0 - gait) * 0.032 + gait * 0.032
+                tiltRad = 0.042 * (1.0 - 0.4 * runFrac)
+            } else {
+                // Smooth brake & glance back at right side before returning to the coffee cup
+                offsetX = 0.5 * travelSpan
+                let settleFrac = min(1.0, (p - runEnd) / max(0.01, settleEnd - runEnd))
+                let settleEase = Self.smoothstep(settleFrac)
+                if settleFrac < 1.0 {
+                    sprite = actions.run.last ?? baseSprite
+                    nextSprite = baseSprite
+                    blend = settleEase
+                    let brakeSquash = CGFloat(sin(settleFrac * .pi))
+                    scaleX = 1.0 + brakeSquash * 0.045
+                    scaleY = 1.0 - brakeSquash * 0.040
+                    tiltRad = 0.025 * (1.0 - settleEase) - 0.020 * settleEase
+                } else {
+                    sprite = baseSprite
+                    let nod = CGFloat(abs(sin(t * 3.8)))
+                    offsetY -= nod * s * 0.014
+                    tiltRad = sin(t * 2.4) * 0.020
+                }
             }
-            let gait = CGFloat(pow(abs(sin(stridePhase * 0.5 * .pi)), 1.25))
-            offsetY -= gait * s * 0.06
-            scaleX = 1.0 + (1.0 - gait) * 0.04 - gait * 0.025
-            scaleY = 1.0 - (1.0 - gait) * 0.035 + gait * 0.035
-            tiltRad = 0.045
-            flipX = 1.0
         } else if cameo.isClickSummoned && pokeNonce > 1 && (pokeNonce % 2 == 0) && !actions.dance.isEmpty {
-            // Alternate between matching mood pose and joyful dance frames on repeated clicks!
-            let idx = (abs(pokeNonce) / 2) % actions.dance.count
+            // True 4-frame fluid crossfaded dance loop on repeated clicks!
+            let dancePhase = t * 5.2
+            let count = actions.dance.count
+            let idx = Int(floor(dancePhase)) % count
+            let nextIdx = (idx + 1) % count
+            let frac = dancePhase - floor(dancePhase)
             sprite = actions.dance[idx]
-            let bounce = CGFloat(abs(sin(t * 4.2)))
-            offsetY -= bounce * s * 0.024
-            scaleX = 1.0 + (1.0 - bounce) * 0.022
-            scaleY = 1.0 - (1.0 - bounce) * 0.020
-            tiltRad = sin(t * 2.2) * 0.035
+            if frac > 0.58 {
+                nextSprite = actions.dance[nextIdx]
+                blend = (frac - 0.58) / 0.42
+            }
+            let bounce = CGFloat(pow(abs(sin(dancePhase * 0.5 * .pi)), 1.15))
+            offsetY -= bounce * s * 0.028
+            scaleX = 1.0 + (1.0 - bounce) * 0.026 - bounce * 0.014
+            scaleY = 1.0 - (1.0 - bounce) * 0.022 + bounce * 0.020
+            tiltRad = sin(dancePhase * 0.5 * .pi) * 0.036
         } else {
             // Calm, authentic matching mood pose (sleeping / laptop / lightbulb thinking / coffee peace sign)
             switch mood {
@@ -617,17 +828,17 @@ struct CompanionRendererView: View {
                 scaleX = 1.0 + breath * 0.016
                 scaleY = 1.0 - breath * 0.015
             case .working:
-                let tap = CGFloat(abs(sin(t * 5.2)))
+                let tap = CGFloat(abs(sin(t * 5.0)))
                 offsetY -= tap * s * 0.014
-                tiltRad = sin(t * 2.6) * 0.020
+                tiltRad = sin(t * 2.5) * 0.018
             case .attention:
-                let nod = CGFloat(abs(sin(t * 3.2)))
-                offsetY -= nod * s * 0.028
-                tiltRad = sin(t * 3.2) * 0.030
+                let nod = CGFloat(abs(sin(t * 3.0)))
+                offsetY -= nod * s * 0.024
+                tiltRad = sin(t * 3.0) * 0.026
             case .done:
-                let bounce = CGFloat(abs(sin(t * 3.8)))
-                offsetY -= bounce * s * 0.022
-                tiltRad = sin(t * 1.9) * 0.030
+                let bounce = CGFloat(abs(sin(t * 3.6)))
+                offsetY -= bounce * s * 0.020
+                tiltRad = sin(t * 1.9) * 0.026
             }
         }
 
@@ -650,7 +861,7 @@ struct CompanionRendererView: View {
     }
 
     private func drawMiniStar(ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat, color: Color, t: Double) {
-        let twinkle = CGFloat(0.65 + 0.35 * sin(t * 4.2))
+        let twinkle = CGFloat(0.65 + 0.35 * sin(t * 4.0))
         let r = radius * twinkle
         let inner = r * 0.28
         var star = Path()

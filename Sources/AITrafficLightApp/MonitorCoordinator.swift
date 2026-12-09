@@ -66,10 +66,19 @@ public final class MonitorCoordinator: ObservableObject {
     @Published public var hoverToExpand: Bool = true
     @Published public var autoReadGreen: Bool = true
     @Published public private(set) var disabledApps: Set<AIApp> = []
-    @Published public var previewMoodOverride: IslandMood? = nil
+    @Published public var previewMoodOverride: IslandMood? = nil {
+        didSet {
+            recordMoodTransitionIfNeeded()
+        }
+    }
     @Published public var isIslandVisible: Bool = true
     @Published public private(set) var pokeNonce: Int = 0
     @Published public private(set) var pokeToastText: String? = nil
+    @Published public private(set) var isPokeCameoActive: Bool = false
+    public private(set) var lastPokeTimestamp: TimeInterval = -100
+    public private(set) var lastMoodCameoTimestamp: TimeInterval = -100
+    public private(set) var lastDoneEnteredTimestamp: TimeInterval = -100
+    private var lastObservedMood: IslandMood = .idle
     @Published public private(set) var lastUpdated: Date?
     @Published public private(set) var jumpedTaskKey: String?
     @Published public private(set) var claudeHookErrorMessage: String?
@@ -118,6 +127,7 @@ public final class MonitorCoordinator: ObservableObject {
     private var pendingRefresh = false
     private var stateEpoch: UInt64 = 0
     private var pokeClearTask: DispatchWorkItem?
+    private var pokeCameoEndTask: DispatchWorkItem?
     private var greenFirstSeenAt: [String: Date] = [:]
     private var frontmostTarget: FrontmostTarget? = nil
     private var activeViewingStartedAt: Date? = nil
@@ -439,6 +449,9 @@ public final class MonitorCoordinator: ObservableObject {
     }
 
     public func pokeCompanion() {
+        let now = Date().timeIntervalSinceReferenceDate
+        lastPokeTimestamp = now
+        isPokeCameoActive = true
         pokeNonce += 1
         pokeToastText = theme.pokeMessage(count: pokeNonce)
         pokeClearTask?.cancel()
@@ -449,6 +462,28 @@ public final class MonitorCoordinator: ObservableObject {
         }
         pokeClearTask = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.8, execute: work)
+
+        pokeCameoEndTask?.cancel()
+        let cameoEnd = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.isPokeCameoActive = false
+            }
+        }
+        pokeCameoEndTask = cameoEnd
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.4, execute: cameoEnd)
+    }
+
+    private func recordMoodTransitionIfNeeded() {
+        let current = activeMood
+        defer { lastObservedMood = current }
+        guard current != lastObservedMood else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        if current == .attention || current == .done {
+            lastMoodCameoTimestamp = now
+        }
+        if current == .done {
+            lastDoneEnteredTimestamp = now
+        }
     }
 
     /// Detects macOS Low Power Mode or unplugged battery power (IOKit.ps, 0 permissions).
@@ -472,13 +507,17 @@ public final class MonitorCoordinator: ObservableObject {
     }
 
     /// Smart adaptive VSync interval:
-    /// - 60Hz MacBook Air: always 1:1 native 60 FPS
-    /// - 120Hz MacBook Pro (AC): 120 FPS active, 60 FPS calm idle
+    /// - Idle (when not in active click-summon cameo): calm 30 FPS (0.033s) for low GPU draw & battery savings
+    /// - 60Hz MacBook Air: 1:1 native 60 FPS when active
+    /// - 120Hz MacBook Pro (AC): 120 FPS active / click cameo
     /// - Battery / Low Power Mode: rock-solid 60 FPS lock (2:1 VSync on 120Hz, 0 judder)
     /// - 240Hz/360Hz external displays: smoothly capped at 120 FPS (2:1 / 3:1 VSync)
     public func animationTimelineInterval(for mood: IslandMood) -> TimeInterval? {
         let maxHz = max(60, displayMaxRefreshRate)
-        if mood == .idle || isPowerSavingDisplay {
+        if mood == .idle && !isPokeCameoActive {
+            return 0.033
+        }
+        if isPowerSavingDisplay {
             return maxHz <= 65 ? nil : 0.0155
         }
         return maxHz > 170 ? 0.0078 : nil
@@ -605,6 +644,7 @@ public final class MonitorCoordinator: ObservableObject {
                 }
                 if self.tasks != reconciled {
                     self.tasks = reconciled
+                    self.recordMoodTransitionIfNeeded()
                 }
                 if self.previewMoodOverride == nil {
                     let idleSec = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .null)

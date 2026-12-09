@@ -144,45 +144,9 @@ struct WhalePerimeterOverlayView: View {
     }
 
     var body: some View {
-        let size = islandSize
-        let mood = coordinator.activeMood
-        let fused = coordinator.isFusedToTop
-        let expanded = coordinator.isDrawerOpen
-
-        Group {
-            if mood == .working && coordinator.isIslandVisible {
-                AnimatableIslandExcursionCanvas(
-                    islandWidth: size.width,
-                    islandHeight: size.height,
-                    topEar: topEar,
-                    bottomRadius: bottomRadius,
-                    fusedToTop: fused,
-                    isExpanded: expanded,
-                    theme: coordinator.theme,
-                    mood: mood,
-                    lastPokeTime: lastPokeTime,
-                    timelineInterval: coordinator.animationTimelineInterval(for: .working),
-                    staticTime: staticTime
-                )
-                .animation(
-                    coordinator.isDrawerOpen
-                        ? .spring(response: 0.24, dampingFraction: 0.82)
-                        : .spring(response: 0.20, dampingFraction: 0.88),
-                    value: coordinator.isDrawerOpen
-                )
-                .animation(.spring(response: 0.14, dampingFraction: 0.78), value: coordinator.isHoverAnticipating)
-                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: coordinator.selectedFilter)
-                .animation(.spring(response: 0.25, dampingFraction: 0.85), value: coordinator.effectiveTasks.count)
-                .animation(.spring(response: 0.25, dampingFraction: 0.85), value: coordinator.filteredTasks.count)
-            } else {
-                Color.clear
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .allowsHitTesting(false)
-        .onChange(of: coordinator.pokeNonce) { _, _ in
-            lastPokeTime = Date().timeIntervalSinceReferenceDate
-        }
+        // Minimalist in-notch mode: downward perimeter excursion is permanently disabled (0 GPU/CPU cost).
+        Color.clear
+            .allowsHitTesting(false)
     }
 }
 
