@@ -5,6 +5,11 @@ struct MascotActionSprites {
     let run: [NSImage]
     let dance: [NSImage]
     let think: [NSImage]
+    let pour: [NSImage]
+    let code: [NSImage]
+    let nap: [NSImage]
+    let music: [NSImage]
+    let stretch: [NSImage]
 }
 
 enum CompanionSpriteStore {
@@ -74,10 +79,23 @@ enum CompanionSpriteStore {
     }
 
     private static func loadActionSet(prefix: String) -> MascotActionSprites {
-        let run = (1...4).compactMap { loadImage(named: "\(prefix)_run_\($0)") }
         let dance = (1...4).compactMap { loadImage(named: "\(prefix)_dance_\($0)") }
         let think = (1...4).compactMap { loadImage(named: "\(prefix)_think_\($0)") }
-        return MascotActionSprites(run: run, dance: dance, think: think)
+        let pour = (1...4).compactMap { loadImage(named: "\(prefix)_pour_\($0)") }
+        let code = (1...4).compactMap { loadImage(named: "\(prefix)_code_\($0)") }
+        let nap = (1...4).compactMap { loadImage(named: "\(prefix)_nap_\($0)") }
+        let music = (1...4).compactMap { loadImage(named: "\(prefix)_music_\($0)") }
+        let stretch = (1...4).compactMap { loadImage(named: "\(prefix)_stretch_\($0)") }
+        return MascotActionSprites(
+            run: [],
+            dance: dance,
+            think: think,
+            pour: pour,
+            code: code,
+            nap: nap,
+            music: music,
+            stretch: stretch
+        )
     }
 
     private static func loadSet(prefix: String) -> [IslandMood: NSImage] {
@@ -196,9 +214,13 @@ struct CompanionRendererView: View {
 
     private enum CameoAction {
         case moodPose
-        case horizontalSprint
         case coffeeSip
         case thinking
+        case pourOver
+        case coding
+        case napStartle
+        case musicVibe
+        case stretchRefresh
     }
 
     private struct CameoState {
@@ -259,27 +281,27 @@ struct CompanionRendererView: View {
         if forceEasterEgg {
             let action: CameoAction
             let progress: Double
-            if isCompactStage && mood == .working && w > s * 1.6 {
-                action = .horizontalSprint
-                progress = 0.45
-            } else if !isCompactStage && pokeNonce > 0 {
-                let slot = pokeNonce % 3
-                if slot == 1 {
-                    action = .coffeeSip
-                    progress = 0.56
-                } else if slot == 2 {
-                    action = .thinking
-                    progress = 0.62
-                } else {
-                    action = (mood == .attention) ? .thinking : .moodPose
-                    progress = 0.62
-                }
-            } else if mood == .attention {
-                action = .thinking
+            if isCompactStage && mood == .working {
+                action = .pourOver
                 progress = 0.62
+            } else if !isCompactStage && pokeNonce > 0 {
+                let slot = ((pokeNonce - 1) % 7) + 1
+                switch slot {
+                case 1: (action, progress) = (.coffeeSip, 0.56)
+                case 2: (action, progress) = (.thinking, 0.62)
+                case 3: (action, progress) = (.pourOver, 0.62)
+                case 4: (action, progress) = (.coding, 0.62)
+                case 5: (action, progress) = (.musicVibe, 0.58)
+                case 6: (action, progress) = (.stretchRefresh, 0.36)
+                default: (action, progress) = (.napStartle, 0.84)
+                }
             } else {
-                action = .moodPose
-                progress = 0.45
+                switch mood {
+                case .idle: (action, progress) = (.napStartle, 0.62)
+                case .working: (action, progress) = (.pourOver, 0.62)
+                case .attention: (action, progress) = (.thinking, 0.62)
+                case .done: (action, progress) = (.coffeeSip, 0.56)
+                }
             }
             return CameoState(
                 alpha: 1.0,
@@ -291,13 +313,18 @@ struct CompanionRendererView: View {
             )
         }
 
-        // 1. User click-to-summon Easter Egg cycles cleanly across 3 acts:
-        //    1st click: 4-frame coffee sip | 2nd click: 4-frame thinking (glasses -> lightbulb) | 3rd click: mood portrait
-        let clickSlot = pokeNonce <= 1 ? 1 : (pokeNonce % 3)
+        // 1. User click-to-summon Easter Egg cycles cleanly through all 7 animated 4-frame stories:
+        //    1: Coffee Sip | 2: Thinking Lightbulb | 3: Pour-Over Brew | 4: Focused Coding
+        //    5: Headphones Music | 6: Big Stretch | 7: Drowsy Nap & Startle
+        let clickSlot = pokeNonce <= 1 ? 1 : (((pokeNonce - 1) % 7) + 1)
         let clickAction: CameoAction = switch clickSlot {
         case 1: .coffeeSip
         case 2: .thinking
-        default: mood == .attention ? .thinking : .moodPose
+        case 3: .pourOver
+        case 4: .coding
+        case 5: .musicVibe
+        case 6: .stretchRefresh
+        default: .napStartle
         }
         if let pokeState = buildState(
             age: pokeAge,
@@ -312,13 +339,19 @@ struct CompanionRendererView: View {
 
         // 2. Status-change brief greeting cameo in compact notch bar
         if isCompactStage {
+            let moodGreetingAction: CameoAction = switch mood {
+            case .attention: .thinking
+            case .done: .coffeeSip
+            case .working: .pourOver
+            case .idle: .napStartle
+            }
             if let moodState = buildState(
                 age: moodCameoAge,
                 duration: Self.moodCameoDuration,
                 fadeIn: 0.32,
                 fadeOut: 0.48,
                 isClick: false,
-                action: mood == .attention ? .thinking : .moodPose
+                action: moodGreetingAction
             ) {
                 return moodState
             }
@@ -337,12 +370,24 @@ struct CompanionRendererView: View {
                     .thinking
                 case .working:
                     switch cycleIdx % 3 {
-                    case 1: (w > s * 1.6) ? .horizontalSprint : .thinking
-                    case 2: .thinking
+                    case 0: .pourOver
+                    case 1: .coding
+                    default: .thinking
+                    }
+                case .idle:
+                    switch cycleIdx % 4 {
+                    case 0: .napStartle
+                    case 1: .musicVibe
+                    case 2: .stretchRefresh
+                    default: .coffeeSip
+                    }
+                case .done:
+                    switch cycleIdx % 4 {
+                    case 0: .coffeeSip
+                    case 1: .stretchRefresh
+                    case 2: .musicVibe
                     default: .moodPose
                     }
-                case .idle, .done:
-                    (cycleIdx % 2 == 1) ? .coffeeSip : .moodPose
                 }
                 if let autoState = buildState(
                     age: age,
@@ -799,62 +844,14 @@ struct CompanionRendererView: View {
         var sprite: NSImage = baseSprite
         var nextSprite: NSImage? = nil
         var blend: Double = 0
-        var offsetX: CGFloat = 0
+        let offsetX: CGFloat = 0
         var offsetY: CGFloat = -pokeHop * s
         var scaleX: CGFloat = 1.0
         var scaleY: CGFloat = 1.0
         var tiltRad: Double = 0
         let flipX: CGFloat = 1.0
 
-        if cameo.action == .horizontalSprint, !actions.run.isEmpty {
-            // Adorable in-wing horizontal sprint strictly INSIDE the left notch wing:
-            // 0.00 -> 0.72 brisk 4-frame trot -> 0.72 -> 0.86 brake & settle into friendly mood pose -> fade out
-            let travelSpan = max(0, (w - s) * 0.68)
-            let p = cameo.localProgress
-            let runEnd = 0.72
-            let settleEnd = 0.86
-
-            if p < runEnd {
-                let runFrac = p / runEnd
-                let ease = Self.smoothstep(runFrac)
-                offsetX = CGFloat(ease - 0.5) * travelSpan
-
-                let stridePhase = t * 9.2
-                let count = actions.run.count
-                let idx = Int(floor(stridePhase)) % count
-                let nextIdx = (idx + 1) % count
-                let frac = stridePhase - floor(stridePhase)
-                sprite = actions.run[idx]
-                if frac > 0.58 {
-                    nextSprite = actions.run[nextIdx]
-                    blend = (frac - 0.58) / 0.42
-                }
-                let gait = CGFloat(pow(abs(sin(stridePhase * 0.5 * .pi)), 1.25))
-                offsetY -= gait * s * 0.055
-                scaleX = 1.0 + (1.0 - gait) * 0.036 - gait * 0.022
-                scaleY = 1.0 - (1.0 - gait) * 0.032 + gait * 0.032
-                tiltRad = 0.042 * (1.0 - 0.4 * runFrac)
-            } else {
-                // Smooth brake & glance back at right side before returning to the coffee cup
-                offsetX = 0.5 * travelSpan
-                let settleFrac = min(1.0, (p - runEnd) / max(0.01, settleEnd - runEnd))
-                let settleEase = Self.smoothstep(settleFrac)
-                if settleFrac < 1.0 {
-                    sprite = actions.run.last ?? baseSprite
-                    nextSprite = baseSprite
-                    blend = settleEase
-                    let brakeSquash = CGFloat(sin(settleFrac * .pi))
-                    scaleX = 1.0 + brakeSquash * 0.045
-                    scaleY = 1.0 - brakeSquash * 0.040
-                    tiltRad = 0.025 * (1.0 - settleEase) - 0.020 * settleEase
-                } else {
-                    sprite = baseSprite
-                    let nod = CGFloat(abs(sin(t * 3.8)))
-                    offsetY -= nod * s * 0.014
-                    tiltRad = sin(t * 2.4) * 0.020
-                }
-            }
-        } else if cameo.action == .coffeeSip && actions.dance.count >= 4 {
+        if cameo.action == .coffeeSip && actions.dance.count >= 4 {
             // Cozy 4-frame coffee-sipping sequence:
             // 0.00..0.24 Hold steaming mug -> 0.24..0.44 Raise mug -> 0.44..0.72 Sip blissfully (^ ^) -> 0.72..1.00 Satisfied smile + sparkles
             let p = cameo.localProgress
@@ -937,6 +934,197 @@ struct CompanionRendererView: View {
                 let nod = sin(settleP * .pi)
                 offsetY -= CGFloat(nod) * s * 0.010
                 tiltRad = 0.014 * nod
+            }
+        } else if cameo.action == .pourOver && actions.pour.count >= 4 {
+            // Artisan pour-over brewing sequence:
+            // 0.00..0.24 Poised kettle & V60 -> 0.24..0.52 Pour thin stream -> 0.52..0.78 Blooming aroma (^ ^) -> 0.78..1.00 Proud steaming mug + sparkles
+            let p = cameo.localProgress
+            let frames = actions.pour
+            if p < 0.24 {
+                sprite = frames[0]
+                if p > 0.18 {
+                    nextSprite = frames[1]
+                    blend = (p - 0.18) / 0.06
+                }
+                offsetY += CGFloat(sin(t * 2.1)) * s * 0.007
+            } else if p < 0.52 {
+                sprite = frames[1]
+                if p > 0.45 {
+                    nextSprite = frames[2]
+                    blend = (p - 0.45) / 0.07
+                }
+                let pourSway = sin(t * 4.2)
+                offsetY -= CGFloat(abs(pourSway)) * s * 0.008
+                tiltRad = 0.014 * pourSway
+            } else if p < 0.78 {
+                sprite = frames[2]
+                if p > 0.71 {
+                    nextSprite = frames[3]
+                    blend = (p - 0.71) / 0.07
+                }
+                let bloomP = sin((p - 0.52) / 0.26 * .pi)
+                offsetY -= CGFloat(bloomP) * s * 0.011
+                tiltRad = -0.015 * bloomP
+            } else {
+                sprite = frames[3]
+                let proudP = min(1.0, (p - 0.78) / 0.22)
+                let pop = sin(proudP * .pi)
+                offsetY -= CGFloat(pop) * s * 0.016
+                tiltRad = 0.016 * pop
+            }
+        } else if cameo.action == .coding && actions.code.count >= 4 {
+            // Focused MacBook coding sequence:
+            // 0.00..0.22 Poised over laptop -> 0.22..0.50 Typing </> -> 0.50..0.76 Deep flow { } -> 0.76..1.00 Enter press + green check
+            let p = cameo.localProgress
+            let frames = actions.code
+            if p < 0.22 {
+                sprite = frames[0]
+                if p > 0.17 {
+                    nextSprite = frames[1]
+                    blend = (p - 0.17) / 0.05
+                }
+                offsetY += CGFloat(sin(t * 2.2)) * s * 0.006
+            } else if p < 0.50 {
+                sprite = frames[1]
+                if p > 0.44 {
+                    nextSprite = frames[2]
+                    blend = (p - 0.44) / 0.06
+                }
+                let tap = CGFloat(abs(sin(t * 8.5)))
+                offsetY -= tap * s * 0.009
+                tiltRad = sin(t * 3.8) * 0.010
+            } else if p < 0.76 {
+                sprite = frames[2]
+                if p > 0.70 {
+                    nextSprite = frames[3]
+                    blend = (p - 0.70) / 0.06
+                }
+                let fastTap = CGFloat(abs(sin(t * 11.0)))
+                offsetY -= fastTap * s * 0.011
+                tiltRad = 0.015 + sin(t * 5.0) * 0.010
+            } else {
+                sprite = frames[3]
+                let doneP = min(1.0, (p - 0.76) / 0.24)
+                let hop = sin(min(1.0, doneP / 0.55) * .pi)
+                offsetY -= CGFloat(hop) * s * 0.018
+                scaleY = 1.0 + CGFloat(hop) * 0.016
+                tiltRad = -0.014 * hop
+            }
+        } else if cameo.action == .napStartle && actions.nap.count >= 4 {
+            // Comedic drowsy nod-off & startled glasses-straighten wake-up:
+            // 0.00..0.26 Polite yawn -> 0.26..0.52 Nodding forward -> 0.52..0.74 Sleepy zZ -> 0.74..1.00 Startled awake (!)
+            let p = cameo.localProgress
+            let frames = actions.nap
+            if p < 0.26 {
+                sprite = frames[0]
+                if p > 0.20 {
+                    nextSprite = frames[1]
+                    blend = (p - 0.20) / 0.06
+                }
+                let yawn = sin(min(1.0, p / 0.26) * .pi)
+                scaleY = 1.0 + CGFloat(yawn) * 0.016
+                tiltRad = -0.015 * yawn
+            } else if p < 0.52 {
+                sprite = frames[1]
+                if p > 0.46 {
+                    nextSprite = frames[2]
+                    blend = (p - 0.46) / 0.06
+                }
+                let droop = Self.smoothstep((p - 0.26) / 0.26)
+                offsetY += CGFloat(droop) * s * 0.011
+                tiltRad = 0.022 * droop
+            } else if p < 0.74 {
+                sprite = frames[2]
+                if p > 0.70 {
+                    nextSprite = frames[3]
+                    blend = (p - 0.70) / 0.04
+                }
+                let sway = sin(t * 2.2)
+                offsetY += CGFloat(0.012 + 0.006 * sway) * s
+                tiltRad = 0.028 + 0.012 * sway
+            } else {
+                sprite = frames[3]
+                let joltP = min(1.0, (p - 0.74) / 0.26)
+                let snap = joltP < 0.45 ? sin((joltP / 0.45) * .pi) : 0
+                offsetY -= CGFloat(snap) * s * 0.034
+                scaleX = 1.0 - CGFloat(snap) * 0.024
+                scaleY = 1.0 + CGFloat(snap) * 0.032
+                tiltRad = -0.022 * snap
+            }
+        } else if cameo.action == .musicVibe && actions.music.count >= 4 {
+            // Chill headphones groove:
+            // 0.00..0.22 Put on headphones -> 0.22..0.50 Sway left ♪ -> 0.50..0.78 Sway right ♫ -> 0.78..1.00 Relaxed beat nod
+            let p = cameo.localProgress
+            let frames = actions.music
+            let beat = CGFloat(abs(sin(t * 4.4)))
+            if p < 0.22 {
+                sprite = frames[0]
+                if p > 0.16 {
+                    nextSprite = frames[1]
+                    blend = (p - 0.16) / 0.06
+                }
+                offsetY -= beat * s * 0.008
+            } else if p < 0.50 {
+                sprite = frames[1]
+                if p > 0.43 {
+                    nextSprite = frames[2]
+                    blend = (p - 0.43) / 0.07
+                }
+                let groove = sin((p - 0.22) / 0.28 * .pi)
+                offsetY -= beat * s * 0.014
+                tiltRad = -0.028 * groove
+            } else if p < 0.78 {
+                sprite = frames[2]
+                if p > 0.71 {
+                    nextSprite = frames[3]
+                    blend = (p - 0.71) / 0.07
+                }
+                let groove = sin((p - 0.50) / 0.28 * .pi)
+                offsetY -= beat * s * 0.014
+                tiltRad = 0.028 * groove
+            } else {
+                sprite = frames[3]
+                offsetY -= beat * s * 0.010
+                tiltRad = sin(t * 4.4) * 0.014
+            }
+        } else if cameo.action == .stretchRefresh && actions.stretch.count >= 4 {
+            // Big satisfying stretch & refresh:
+            // 0.00..0.22 Lift arms -> 0.22..0.54 Full overhead stretch (^ ^ + puff) -> 0.54..0.78 Relax arms -> 0.78..1.00 Refreshed sparkles
+            let p = cameo.localProgress
+            let frames = actions.stretch
+            if p < 0.22 {
+                sprite = frames[0]
+                if p > 0.16 {
+                    nextSprite = frames[1]
+                    blend = (p - 0.16) / 0.06
+                }
+                let lift = Self.smoothstep(p / 0.22)
+                offsetY -= CGFloat(lift) * s * 0.008
+            } else if p < 0.54 {
+                sprite = frames[1]
+                if p > 0.47 {
+                    nextSprite = frames[2]
+                    blend = (p - 0.47) / 0.07
+                }
+                let stretchEnv = sin((p - 0.22) / 0.32 * .pi)
+                offsetY -= CGFloat(stretchEnv) * s * 0.018
+                scaleX = 1.0 - CGFloat(stretchEnv) * 0.020
+                scaleY = 1.0 + CGFloat(stretchEnv) * 0.036
+            } else if p < 0.78 {
+                sprite = frames[2]
+                if p > 0.71 {
+                    nextSprite = frames[3]
+                    blend = (p - 0.71) / 0.07
+                }
+                let sigh = sin((p - 0.54) / 0.24 * .pi)
+                offsetY += CGFloat(sigh) * s * 0.008
+                tiltRad = 0.012 * sigh
+            } else {
+                sprite = frames[3]
+                let freshP = min(1.0, (p - 0.78) / 0.22)
+                let bounce = sin(freshP * .pi)
+                offsetY -= CGFloat(bounce) * s * 0.014
+                tiltRad = -0.014 * bounce
             }
         } else {
             // Calm, authentic matching mood pose (sleeping / laptop / lightbulb thinking / coffee peace sign)

@@ -211,6 +211,10 @@ public final class MonitorCoordinator: ObservableObject {
         }
     }
 
+    public func setPreviewUsageSnapshot(_ snapshot: UsageSnapshot) {
+        usageSnapshot = snapshot
+    }
+
     public func clearPushTestStatus() {
         pushTestStatusText = nil
         pushTestIsError = false

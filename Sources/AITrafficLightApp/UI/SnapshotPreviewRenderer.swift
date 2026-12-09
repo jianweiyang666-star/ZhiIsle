@@ -1,3 +1,4 @@
+import AITrafficLightCore
 import AppKit
 import SwiftUI
 
@@ -33,6 +34,14 @@ enum SnapshotPreviewRenderer {
         try savePNG(
             view: expandedIslandPreview(mood: .done, isNotch: false, forceEasterEgg: false),
             to: outputDir.appendingPathComponent("07_expanded_done_coffee.png")
+        )
+        try savePNG(
+            view: expandedIslandPreview(mood: .working, isNotch: true, forceEasterEgg: false, openUsagePopover: true),
+            to: outputDir.appendingPathComponent("08_expanded_usage_popover.png")
+        )
+        try savePNG(
+            view: xiaozhiAllActionsShowcaseView,
+            to: outputDir.appendingPathComponent("09_xiaozhi_7_actions.png")
         )
     }
 
@@ -125,13 +134,66 @@ enum SnapshotPreviewRenderer {
         .preferredColorScheme(.dark)
     }
 
+    private static var xiaozhiAllActionsShowcaseView: some View {
+        let actions: [(Int, String)] = [
+            (1, "慢品美式"),
+            (2, "推镜亮灯"),
+            (3, "亲手手冲"),
+            (4, "专注敲码"),
+            (5, "耳机听歌"),
+            (6, "伸大懒腰"),
+            (7, "打盹惊醒")
+        ]
+        return VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("智屿 ZhiIsle · 小智 7 组 4 帧专属动效全景")
+                    .font(.system(size: 19, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                Text("点击顶部咖啡杯按序轮播 7 组原位 4 帧小剧场；日常状态自动按空闲 / 进行中 / 待处理 / 已完成智能切换")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(0.60))
+            }
+
+            HStack(spacing: 11) {
+                ForEach(actions, id: \.0) { slot, caption in
+                    VStack(spacing: 8) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color(white: 0.07))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7)
+                                )
+                            CompanionRendererView(
+                                theme: .xiaozhi,
+                                mood: .working,
+                                size: 62,
+                                pokeNonce: slot,
+                                staticTime: 1.25,
+                                forceEasterEgg: true
+                            )
+                        }
+                        .frame(width: 96, height: 86)
+
+                        Text(caption)
+                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.86))
+                    }
+                }
+            }
+        }
+        .padding(24)
+        .background(Color(white: 0.09))
+        .preferredColorScheme(.dark)
+    }
+
     private static var notchCompactShowcaseView: some View {
         let rows: [(String, IslandMood, Bool, Double)] = [
             ("空闲 · 极简静置咖啡杯（零干扰）", .idle, false, 1.4),
             ("进行中 · 暖琥珀热气手冲咖啡", .working, false, 1.4),
             ("待处理 · 微颤咖啡杯 + 珊瑚红提示点", .attention, false, 0.16),
             ("已完成 · 暖金满杯 + 柔翠微光星芒", .done, false, 1.4),
-            ("偶发彩蛋 · 小智仅在刘海左框内轻跑客串（绝不往下掉）", .working, true, 1.25)
+            ("偶发彩蛋 · 小智在刘海左框原位露脸客串（思考 / 品咖啡）", .working, true, 1.25)
         ]
 
         return VStack(alignment: .leading, spacing: 14) {
@@ -194,7 +256,8 @@ enum SnapshotPreviewRenderer {
         mood: IslandMood,
         isNotch: Bool,
         forceEasterEgg: Bool,
-        pokeCount: Int = 0
+        pokeCount: Int = 0,
+        openUsagePopover: Bool = false
     ) -> some View {
         let coord = MonitorCoordinator()
         coord.theme = .xiaozhi
@@ -204,6 +267,26 @@ enum SnapshotPreviewRenderer {
         coord.notchHeight = 32
         coord.previewMoodOverride = mood
         coord.isDrawerOpen = true
+        coord.setPreviewUsageSnapshot(
+            UsageSnapshot(
+                updatedAt: Date(),
+                todayTotalTokens: 12_400_000,
+                todayInputTokens: 3_120_000,
+                todayOutputTokens: 680_000,
+                todayCacheTokens: 8_600_000,
+                todayEstimatedCostUSD: 3.42,
+                byApp: [
+                    PlatformUsageSummary(app: .antigravity, todayTokens: 5_800_000, todayInputTokens: 1_500_000, todayOutputTokens: 310_000, todayCacheTokens: 3_990_000, todayCostUSD: 1.45, sessionCount: 4),
+                    PlatformUsageSummary(app: .claude, todayTokens: 4_100_000, todayInputTokens: 980_000, todayOutputTokens: 220_000, todayCacheTokens: 2_900_000, todayCostUSD: 1.28, sessionCount: 3),
+                    PlatformUsageSummary(app: .codex, todayTokens: 2_500_000, todayInputTokens: 640_000, todayOutputTokens: 150_000, todayCacheTokens: 1_710_000, todayCostUSD: 0.69, sessionCount: 2)
+                ],
+                contextByTaskKey: [:],
+                codexRateLimits: nil
+            )
+        )
+        if openUsagePopover {
+            coord.isUsagePopoverOpen = true
+        }
         if forceEasterEgg && pokeCount > 0 {
             for _ in 0..<pokeCount {
                 coord.pokeCompanion()

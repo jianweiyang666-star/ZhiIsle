@@ -44,7 +44,7 @@ enum IslandMetrics {
     @MainActor
     static func expandedIslandSize(for coordinator: MonitorCoordinator) -> CGSize {
         let width = coordinator.isFusedToTop ? expandedFusedWidth : expandedFloatingWidth
-        let notchClearance: CGFloat = coordinator.isNotchActive ? max(28, coordinator.notchHeight - 2) : 6
+        let notchClearance: CGFloat = coordinator.isNotchActive ? max(28, coordinator.notchHeight - 2) : 26
         let baseListHeight = expandedListHeight(for: coordinator.filteredTasks.count)
         let minPopoverHeight: CGFloat = coordinator.isPushSettingsOpen
             ? 272
@@ -52,8 +52,8 @@ enum IslandMetrics {
                 ? 226
                 : ((coordinator.isPlatformPickerOpen || coordinator.isUsagePopoverOpen) ? 196 : 0))
         let listHeight = max(baseListHeight, minPopoverHeight)
-        // Minimalist chrome: hero (50 + top 8/10 + bottom 12) + hairline (0.5) + bottom cushion (8)
-        let baseChrome: CGFloat = coordinator.isNotchActive ? 80 : 84
+        // Minimalist chrome: hero (50 + top 8/6 + bottom 12) + hairline (0.5) + bottom cushion (8)
+        let baseChrome: CGFloat = coordinator.isNotchActive ? 80 : 78
         let errorBannerHeight: CGFloat = (coordinator.claudeHookErrorMessage?.isEmpty == false) ? 32 : 0
         let height = notchClearance + baseChrome + listHeight + errorBannerHeight
         return CGSize(width: width, height: height)
@@ -83,6 +83,7 @@ struct DynamicIslandView: View {
     @State private var draftDisabledApps: Set<AIApp> = []
     @State private var draftPushConfig: RemotePushConfig = RemotePushConfig()
     @State private var isHeroCoffeeHovered: Bool = false
+    @State private var isTokenPillHovered: Bool = false
     @State private var heroRippleScale: CGFloat = 0.84
     @State private var heroRippleOpacity: Double = 0.0
 
@@ -469,17 +470,14 @@ struct DynamicIslandView: View {
         let sideInset: CGFloat = coordinator.isFusedToTop ? (IslandMetrics.topEarExpanded + 16) : 18
 
         return VStack(spacing: 0) {
-            if coordinator.isNotchActive {
-                notchTopFlankBar
-                    .padding(.horizontal, sideInset)
-                    .frame(height: max(28, coordinator.notchHeight - 2))
-            } else {
-                Spacer().frame(height: 6)
-            }
+            notchTopFlankBar
+                .padding(.horizontal, sideInset)
+                .padding(.top, coordinator.isNotchActive ? 0 : 2)
+                .frame(height: coordinator.isNotchActive ? max(28, coordinator.notchHeight - 2) : 26)
 
             heroCompanionHeader
                 .padding(.horizontal, sideInset)
-                .padding(.top, coordinator.isNotchActive ? 8 : 10)
+                .padding(.top, coordinator.isNotchActive ? 8 : 6)
                 .padding(.bottom, 12)
 
             Rectangle()
@@ -526,7 +524,7 @@ struct DynamicIslandView: View {
 
             Spacer()
 
-            if coordinator.previewMoodOverride != nil {
+            if coordinator.previewMoodOverride != nil && staticTime == nil {
                 Button {
                     coordinator.previewMoodOverride = nil
                 } label: {
@@ -538,8 +536,80 @@ struct DynamicIslandView: View {
                         .background(Color.white.opacity(0.10), in: Capsule())
                 }
                 .buttonStyle(.plain)
+            } else {
+                flankTokenPill
             }
         }
+    }
+
+    private var flankTokenPill: some View {
+        let totalTokens = coordinator.usageSnapshot.todayTotalTokens
+        let totalText = UsageSnapshot.formatTokens(totalTokens)
+        let isOpen = coordinator.isUsagePopoverOpen
+        let isExceeded = coordinator.isBudgetExceeded
+        let isWarning = coordinator.isBudgetWarning
+
+        let iconColor: Color = {
+            if isExceeded { return IslandMood.attention.accentColor }
+            if isWarning { return Color.orange }
+            if isOpen { return Color(red: 0.45, green: 0.86, blue: 1.0) }
+            return Color(red: 0.94, green: 0.78, blue: 0.52).opacity(isTokenPillHovered ? 0.95 : 0.72)
+        }()
+
+        let fillColor: Color = {
+            if isExceeded { return IslandMood.attention.accentColor.opacity(isTokenPillHovered ? 0.24 : 0.16) }
+            if isWarning { return Color.orange.opacity(isTokenPillHovered ? 0.22 : 0.14) }
+            if isOpen { return Color.white.opacity(0.14) }
+            return Color.white.opacity(isTokenPillHovered ? 0.105 : 0.05)
+        }()
+
+        let borderColor: Color = {
+            if isExceeded { return IslandMood.attention.accentColor.opacity(0.44) }
+            if isWarning { return Color.orange.opacity(0.40) }
+            if isOpen { return Color.white.opacity(0.22) }
+            return Color.white.opacity(isTokenPillHovered ? 0.17 : 0.08)
+        }()
+
+        return Button {
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                coordinator.isMoreMenuOpen = false
+                coordinator.isPlatformPickerOpen = false
+                coordinator.isPushSettingsOpen = false
+                coordinator.isUsagePopoverOpen.toggle()
+            }
+        } label: {
+            HStack(spacing: 3.5) {
+                Image(systemName: isWarning ? "exclamationmark.triangle.fill" : "bolt.fill")
+                    .font(.system(size: 8.2, weight: .bold))
+                    .foregroundStyle(iconColor)
+
+                Text("今日")
+                    .font(.system(size: 9.2, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(isTokenPillHovered || isOpen ? 0.58 : 0.40))
+
+                Text(totalText)
+                    .font(.system(size: 10.2, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .foregroundStyle(
+                        isExceeded
+                            ? IslandMood.attention.accentColor
+                            : (isWarning ? Color.orange : Color.white.opacity(isTokenPillHovered || isOpen ? 0.94 : 0.74))
+                    )
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(fillColor, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(borderColor, lineWidth: 0.55)
+            )
+            .animation(.easeOut(duration: 0.15), value: isTokenPillHovered)
+            .animation(.easeOut(duration: 0.18), value: isOpen)
+        }
+        .buttonStyle(TactileScaleButtonStyle(pressedScale: 0.94))
+        .onHover { isTokenPillHovered = $0 }
+        .help("今日 Token 用量：\(totalText)（点击查看各平台明细与预算）")
     }
 
     private var heroCompanionHeader: some View {
