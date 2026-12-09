@@ -1,6 +1,6 @@
-# 小智灵动岛（XiaoZhiNotchIsland）
+# 智屿（ZhiIsle）
 
-一款纯原生 **macOS** 灵动岛桌面 AI 助手监控应用，专为 **「小智」专属手绘 12 帧桌宠动效** 打造，零多余皮肤与界面负担，无缝融合 Mac 刘海与顶部屏幕边缘。
+一款纯原生 **macOS** 极简刘海栏 AI 助手状态岛，以 **日常 4 态手冲咖啡** 与 **「小智」16 帧专属手绘彩蛋动效** 为核心，零多余皮肤与视觉负担，无缝融入 Mac 刘海与屏幕顶部边缘。
 
 ## ✨ 核心特性
 
@@ -10,8 +10,8 @@
   - **待处理（`attention`）**：杯身轻巧微颤 + 杯口呼吸珊瑚红提示点
   - **已完成（`done`）**：暖金满杯香气 + 柔和金翠星芒
 - **小智隐藏彩蛋（框内偶发 / 点击召唤，绝不往下掉出刘海）**
-  - **点一下咖啡杯**：原地弹性淡入「小智」互动（空闲盖被补觉 / 进行中端电脑 / 待处理推眼镜亮灯泡 / 已完成举咖啡比耶），连续点击还会切换欢呼动作并弹出暖心短句
-  - **偶发客串**：每隔约 48 秒（或任务刚进入待处理 / 已完成时），小智会在刘海左框原位悄悄露脸或框内横向轻跑几秒，随即温柔淡回手冲咖啡，全程不遮挡浏览器标签栏与工作区
+  - **点一下咖啡杯**：原地弹性淡入「小智」互动，按 **4 帧慢品咖啡 → 4 帧推眼镜思考亮灯泡 → 当前状态立绘** 三幕循环，并弹出暖心短句
+  - **偶发客串**：每隔约 48 秒（或任务刚进入待处理 / 已完成时），小智会在刘海左框原位悄悄露脸（喝咖啡 / 推眼镜亮灯泡 / 框内轻跑），随即温柔淡回手冲咖啡，全程不遮挡浏览器标签栏与工作区
 - **全平台 AI Agent 状态监控**：支持 Antigravity、Codex、Claude Code、WorkBuddy、Cursor、千问办公、OpenCode、Cline / Roo，红/黄/绿三色红绿灯实时同步。
 - **苹果深空灰极简毛玻璃体验**：展开面板仅保留小智、状态标题与清爽任务列表，平台筛选、本地 Token 统计、推送通知、Claude Hook、权限与停靠设置统一收进右上角 `···` 轻菜单及菜单栏；去掉多余旋转光环与拖尾特效，保留干净克制的 120Hz 原生流畅动效。
 
@@ -21,18 +21,18 @@
 
 ```bash
 ./scripts/build_app.sh
-open build/XiaoZhiNotchIsland.app
+open build/ZhiIsle.app
 ```
 
 生成专属视觉预览图（可选）：
 
 ```bash
-build/XiaoZhiNotchIsland.app/Contents/MacOS/XiaoZhiNotchIsland --snapshot-preview /tmp/xiaozhi_preview
+build/ZhiIsle.app/Contents/MacOS/ZhiIsle --snapshot-preview /tmp/zhiisle_preview
 ```
 
 ## 📁 目录结构
 
 - `Sources/AITrafficLightCore/`：AI Agent 状态监控、Token 统计与推送服务
-- `Sources/AITrafficLightApp/`：SwiftUI / AppKit 灵动岛窗口、小智 12 帧渲染与绕岛巡游引擎
-- `Sources/AITrafficLightApp/Resources/`：12 张 `xiaozhi_*.png` 专属精灵图（256×256 RGBA）
-- `scripts/build_app.sh`：一键编译、打包并签名 `build/XiaoZhiNotchIsland.app`
+- `Sources/AITrafficLightApp/`：SwiftUI / AppKit 极简状态岛、4 态手冲咖啡与小智 16 帧渲染引擎
+- `Sources/AITrafficLightApp/Resources/`：16 张 `xiaozhi_*.png` 专属精灵图（256×256 RGBA）
+- `scripts/build_app.sh`：一键编译、打包并签名 `build/ZhiIsle.app`

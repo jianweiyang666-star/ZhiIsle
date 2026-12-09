@@ -257,7 +257,7 @@ public final class MonitorCoordinator: ObservableObject {
         let msg = PushMessage(
             event: "test",
             app: "system",
-            appLabel: "小智灵动岛",
+            appLabel: "智屿",
             title: "手机/手表联动推送已连通！",
             subtitle: "当 AI 任务完成或等待审批时，将第一时间震动提醒你",
             isUrgent: true
@@ -1045,12 +1045,12 @@ public final class MonitorCoordinator: ObservableObject {
                     uniqueKey: "preview:agy-1",
                     app: .antigravity,
                     conversationId: "preview-agy-1",
-                    title: "小智灵动岛动效优化与编译打包",
+                    title: "智屿动效优化与编译打包",
                     subtitle: "正在思考与执行",
                     state: .yellow,
                     stateTimestamp: now.timeIntervalSince1970,
                     updatedAt: now.addingTimeInterval(-18),
-                    projectName: "XiaoZhiNotchIsland"
+                    projectName: "ZhiIsle"
                 ),
                 TaskItem(
                     uniqueKey: "preview:codex-1",
@@ -1106,12 +1106,12 @@ public final class MonitorCoordinator: ObservableObject {
                     uniqueKey: "preview:agy-3",
                     app: .antigravity,
                     conversationId: "preview-agy-3",
-                    title: "小智灵动岛 12 帧专属手绘动效上线",
+                    title: "智屿 16 帧专属手绘动效上线",
                     subtitle: "已完成，待查看",
                     state: .green,
                     stateTimestamp: now.timeIntervalSince1970,
                     updatedAt: now.addingTimeInterval(-20),
-                    projectName: "XiaoZhiNotchIsland"
+                    projectName: "ZhiIsle"
                 ),
                 TaskItem(
                     uniqueKey: "preview:claude-2",

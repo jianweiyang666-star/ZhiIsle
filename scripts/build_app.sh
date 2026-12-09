@@ -4,11 +4,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "Building XiaoZhiNotchIsland release binary..."
+echo "Building ZhiIsle release binary..."
 swift build -c release ${SWIFT_BUILD_FLAGS:-}
 
-BIN_PATH="$ROOT_DIR/.build/release/XiaoZhiNotchIsland"
-APP_DIR="$ROOT_DIR/build/XiaoZhiNotchIsland.app"
+BIN_PATH="$ROOT_DIR/.build/release/ZhiIsle"
+APP_DIR="$ROOT_DIR/build/ZhiIsle.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -16,8 +16,8 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-cp "$BIN_PATH" "$MACOS_DIR/XiaoZhiNotchIsland"
-chmod +x "$MACOS_DIR/XiaoZhiNotchIsland"
+cp "$BIN_PATH" "$MACOS_DIR/ZhiIsle"
+chmod +x "$MACOS_DIR/ZhiIsle"
 
 if [ -d "$ROOT_DIR/Sources/AITrafficLightApp/Resources" ]; then
     cp -R "$ROOT_DIR/Sources/AITrafficLightApp/Resources/." "$RESOURCES_DIR/"
@@ -36,15 +36,15 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleExecutable</key>
-    <string>XiaoZhiNotchIsland</string>
+    <string>ZhiIsle</string>
     <key>CFBundleIdentifier</key>
     <string>com.xiaozhi.notchisland</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>XiaoZhiNotchIsland</string>
+    <string>ZhiIsle</string>
     <key>CFBundleDisplayName</key>
-    <string>小智灵动岛</string>
+    <string>智屿</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

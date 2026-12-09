@@ -45,7 +45,7 @@ enum SnapshotPreviewRenderer {
         ]
         return VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("小智灵动岛 · 日常 4 态手冲咖啡")
+                Text("智屿 ZhiIsle · 日常 4 态手冲咖啡")
                     .font(.system(size: 19, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                 Text("平时由一杯极简手冲咖啡安静传达 AI 状态，零打扰不抢视线")

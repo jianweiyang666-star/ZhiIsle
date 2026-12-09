@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "XiaoZhiNotchIsland",
+    name: "ZhiIsle",
     platforms: [
         .macOS(.v14)
     ],
@@ -12,8 +12,8 @@ let package = Package(
             targets: ["AITrafficLightCore"]
         ),
         .executable(
-            name: "XiaoZhiNotchIsland",
-            targets: ["XiaoZhiNotchIsland"]
+            name: "ZhiIsle",
+            targets: ["ZhiIsle"]
         )
     ],
     targets: [
@@ -25,7 +25,7 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "XiaoZhiNotchIsland",
+            name: "ZhiIsle",
             dependencies: ["AITrafficLightCore"],
             path: "Sources/AITrafficLightApp",
             resources: [

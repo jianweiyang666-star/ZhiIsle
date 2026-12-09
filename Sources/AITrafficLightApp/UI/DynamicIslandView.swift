@@ -516,9 +516,12 @@ struct DynamicIslandView: View {
                 Circle()
                     .fill(coordinator.activeMood.accentColor)
                     .frame(width: 5.5, height: 5.5)
-                Text("小智灵动岛")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.62))
+                Text("智屿")
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.76))
+                Text("ZhiIsle")
+                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.36))
             }
 
             Spacer()

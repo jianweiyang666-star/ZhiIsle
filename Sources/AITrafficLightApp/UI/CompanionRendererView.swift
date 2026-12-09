@@ -102,11 +102,13 @@ enum CompanionSpriteStore {
             return img
         }
         if let resourceURL = Bundle.main.resourceURL {
-            let nested = resourceURL
-                .appendingPathComponent("XiaoZhiNotchIsland_XiaoZhiNotchIsland.bundle", isDirectory: true)
-                .appendingPathComponent("\(name).png")
-            if let img = NSImage(contentsOf: nested) {
-                return img
+            for bundleName in ["ZhiIsle_ZhiIsle.bundle", "XiaoZhiNotchIsland_XiaoZhiNotchIsland.bundle"] {
+                let nested = resourceURL
+                    .appendingPathComponent(bundleName, isDirectory: true)
+                    .appendingPathComponent("\(name).png")
+                if let img = NSImage(contentsOf: nested) {
+                    return img
+                }
             }
         }
         if let url = Bundle.module.url(forResource: name, withExtension: "png"),

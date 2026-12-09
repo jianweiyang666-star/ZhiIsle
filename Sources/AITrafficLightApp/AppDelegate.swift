@@ -213,12 +213,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        let toggleTitle = islandPanel.isVisible ? "隐藏小智灵动岛" : "显示小智灵动岛"
+        let toggleTitle = islandPanel.isVisible ? "隐藏智屿" : "显示智屿"
         let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(toggleIslandVisibility), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
 
-        let expandTitle = coordinator.isDrawerOpen ? "收起小智灵动岛" : "展开小智灵动岛"
+        let expandTitle = coordinator.isDrawerOpen ? "收起智屿" : "展开智屿"
         let expandItem = NSMenuItem(title: expandTitle, action: #selector(toggleExpandAction), keyEquivalent: "")
         expandItem.target = self
         menu.addItem(expandItem)
@@ -430,7 +430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出小智灵动岛", action: #selector(quitAction), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出智屿", action: #selector(quitAction), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
     }
@@ -1085,8 +1085,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateStatusBarIcon() {
         guard let button = statusItem?.button else { return }
         let symbol = coordinator.theme.symbolName
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "小智灵动岛")
-            ?? NSImage(systemSymbolName: "sparkles", accessibilityDescription: "小智灵动岛")
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "智屿")
+            ?? NSImage(systemSymbolName: "sparkles", accessibilityDescription: "智屿")
         image?.isTemplate = true
         button.image = image
 

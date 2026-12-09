@@ -65,7 +65,7 @@ public enum PushChannel: String, Codable, CaseIterable, Identifiable, Sendable {
         case .bark:
             return "iPhone / Apple Watch 推荐：安装免费开源 Bark App，复制 GET 推送链接粘贴即可"
         case .dingtalk:
-            return "全品牌手机/手表通用：电脑端钉钉群设置 → 机器人 → 自定义（关键词填「灵动岛」或大写「AI」）"
+            return "全品牌手机/手表通用：电脑端钉钉群设置 → 机器人 → 自定义（关键词填「智屿」或大写「AI」）"
         case .feishu:
             return "全品牌手机/手表通用：建飞书群 → 添加自定义机器人 → 复制 Webhook 地址"
         case .wecom:
@@ -278,7 +278,7 @@ public struct PushMessage: Equatable, Sendable {
         switch event {
         case "needs_input": return "🔴 待审批 · \(appLabel)"
         case "completed": return "🟢 已完成 · \(appLabel)"
-        default: return "🧪 测试推送 · 小智灵动岛"
+        default: return "🧪 测试推送 · 智屿"
         }
     }
 
@@ -291,7 +291,7 @@ public struct PushMessage: Equatable, Sendable {
     }
 
     public var fullText: String {
-        "\(headline)\n\(plainBody)\n（来自小智灵动岛）"
+        "\(headline)\n\(plainBody)\n（来自智屿）"
     }
 }
 
@@ -680,7 +680,7 @@ public final class RemotePushNotifier: @unchecked Sendable {
             let payload: [String: Any] = [
                 "title": message.headline,
                 "body": message.plainBody,
-                "group": "XiaoZhiNotchIsland",
+                "group": "ZhiIsle",
                 "level": message.isUrgent ? "timeSensitive" : "active"
             ]
             guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
@@ -755,7 +755,7 @@ public final class RemotePushNotifier: @unchecked Sendable {
             ))
 
         case .ntfy:
-            let asciiTitle = message.isUrgent ? "XiaoZhiNotchIsland - Approval Needed" : "XiaoZhiNotchIsland - Task Update"
+            let asciiTitle = message.isUrgent ? "ZhiIsle - Approval Needed" : "ZhiIsle - Task Update"
             let headers: [String: String] = [
                 "Content-Type": "text/plain; charset=utf-8",
                 "Title": asciiTitle,
@@ -773,7 +773,7 @@ public final class RemotePushNotifier: @unchecked Sendable {
 
         case .webhook:
             let payload: [String: Any] = [
-                "source": "XiaoZhiNotchIsland",
+                "source": "ZhiIsle",
                 "event": message.event,
                 "app": message.app,
                 "appLabel": message.appLabel,
@@ -912,7 +912,7 @@ public final class RemotePushNotifier: @unchecked Sendable {
             }
         }()
 
-        let titleText = snapshot.leadAppLabel.isEmpty ? "小智灵动岛" : "小智灵动岛 · \(snapshot.leadAppLabel)"
+        let titleText = snapshot.leadAppLabel.isEmpty ? "智屿" : "智屿 · \(snapshot.leadAppLabel)"
         let subtitleText: String = {
             if !snapshot.leadTitle.isEmpty {
                 return snapshot.leadTitle
@@ -929,7 +929,7 @@ public final class RemotePushNotifier: @unchecked Sendable {
                 return .failure(NSError(domain: "RemotePush", code: 13, userInfo: [NSLocalizedDescriptionKey: "无效的 ActivitySmith 流地址"]))
             }
             var contentState: [String: Any] = [
-                "title": action == .end ? "小智灵动岛" : titleText,
+                "title": action == .end ? "智屿" : titleText,
                 "subtitle": action == .end ? "全部任务已处理" : subtitleText,
                 "type": "value",
                 "value": snapshot.trafficValue,
@@ -1210,7 +1210,7 @@ public final class RemotePushNotifier: @unchecked Sendable {
     private func ensurePushWardActivity(rawKey: String, completion: @escaping @Sendable () -> Void) {
         let key = Self.normalizeAPIKey(rawKey)
         guard let url = URL(string: "https://api.pushward.app/activities"),
-              let body = try? JSONSerialization.data(withJSONObject: ["slug": Self.defaultLiveStreamKey, "name": "小智灵动岛"]) else {
+              let body = try? JSONSerialization.data(withJSONObject: ["slug": Self.defaultLiveStreamKey, "name": "智屿"]) else {
             completion()
             return
         }
