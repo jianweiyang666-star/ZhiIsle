@@ -524,13 +524,13 @@ struct CompanionRendererView: View {
             bobY = CGFloat(sin(t * 2.3)) * 0.55 * u
         }
 
-        // Soft diffused mood backlight behind the specialty cup (red priority > yellow busy > done > idle)
+        // Soft diffused mood backlight behind the pure-white specialty cup (red priority > amber busy > done > idle)
         let idleBreath = 0.045 + 0.025 * (0.5 + 0.5 * sin(t * 0.78))
         let glowColor: Color = switch mood {
         case .idle: Color.white.opacity(idleBreath)
-        case .working: Color(red: 1.0, green: 0.78, blue: 0.22).opacity(0.24)
-        case .attention: Color(red: 1.0, green: 0.28, blue: 0.32).opacity(0.30)
-        case .done: Color(red: 0.30, green: 0.88, blue: 0.62).opacity(0.19)
+        case .working: Color(red: 0.96, green: 0.72, blue: 0.26).opacity(0.20)
+        case .attention: Color(red: 1.0, green: 0.30, blue: 0.34).opacity(0.26)
+        case .done: Color(red: 0.28, green: 0.88, blue: 0.62).opacity(0.19)
         }
         let glowR = s * 0.45
         ctx.fill(
@@ -575,19 +575,14 @@ struct CompanionRendererView: View {
             body.closeSubpath()
 
             let idleDim = 0.58 + 0.06 * (0.5 + 0.5 * sin(t * 0.78))
-            let (paperLeft, paperRight): (Color, Color) = switch mood {
-            case .idle:
-                (Color(white: 0.74).opacity(idleDim), Color(white: 0.56).opacity(idleDim))
-            case .working:
-                // Warm amber-yellow busy cup
-                (Color(red: 1.0, green: 0.85, blue: 0.36), Color(red: 0.90, green: 0.64, blue: 0.14))
-            case .attention:
-                // High-priority coral-crimson paused / needs-attention cup
-                (Color(red: 1.0, green: 0.42, blue: 0.42), Color(red: 0.82, green: 0.17, blue: 0.24))
-            case .done:
-                // Crisp pure white specialty paper cup
-                (Color(red: 0.99, green: 0.99, blue: 0.98), Color(red: 0.86, green: 0.86, blue: 0.85))
-            }
+            // Keep the iconic pure-white specialty takeaway cup across all active states;
+            // semantic state color lives cleanly on the wrapped heat sleeve + halo + accents.
+            let paperLeft: Color = (mood == .idle)
+                ? Color(white: 0.74).opacity(idleDim)
+                : Color(red: 0.99, green: 0.99, blue: 0.98)
+            let paperRight: Color = (mood == .idle)
+                ? Color(white: 0.56).opacity(idleDim)
+                : Color(red: 0.87, green: 0.87, blue: 0.86)
             cupCtx.fill(
                 body,
                 with: .linearGradient(
@@ -601,23 +596,26 @@ struct CompanionRendererView: View {
             cupCtx.drawLayer { innerCtx in
                 innerCtx.clip(to: body)
 
-                // Soft left-side cylindrical specular edge on cup body
+                // Soft left-side cylindrical specular edge on white paper
                 let paperSheen = CGRect(x: cupCenter.x - topW * 0.36, y: rimY + 2.4 * u, width: 2.1 * u, height: bodyH)
-                innerCtx.fill(Path(paperSheen), with: .color(Color.white.opacity(mood == .idle ? 0.10 : 0.34)))
+                innerCtx.fill(Path(paperSheen), with: .color(Color.white.opacity(mood == .idle ? 0.10 : 0.38)))
 
-                // Matte heat sleeve band harmonized with state color
-                let sy0 = rimY + 5.6 * u
-                let sy1 = baseY - 2.6 * u
+                // Semantic colored heat sleeve band (red priority > warm honey-amber busy > pine-emerald done > charcoal idle)
+                let sy0 = rimY + 5.2 * u
+                let sy1 = baseY - 2.3 * u
                 let sleeveRect = CGRect(x: cupCenter.x - topW * 0.6, y: sy0, width: topW * 1.2, height: sy1 - sy0)
                 let sleeveColors: [Color] = switch mood {
                 case .idle:
                     [Color(white: 0.27).opacity(0.66), Color(white: 0.19).opacity(0.68)]
                 case .working:
-                    [Color(red: 0.34, green: 0.25, blue: 0.10).opacity(0.92), Color(red: 0.22, green: 0.16, blue: 0.06).opacity(0.95)]
+                    // Refined warm honey-amber sleeve (unmistakably yellow/busy without loud plastic yellow)
+                    [Color(red: 0.95, green: 0.69, blue: 0.18), Color(red: 0.78, green: 0.49, blue: 0.08)]
                 case .attention:
-                    [Color(red: 0.36, green: 0.10, blue: 0.14).opacity(0.92), Color(red: 0.22, green: 0.06, blue: 0.09).opacity(0.95)]
+                    // High-priority coral-crimson sleeve (instant red visibility for paused/waiting tasks)
+                    [Color(red: 0.96, green: 0.30, blue: 0.34), Color(red: 0.76, green: 0.14, blue: 0.20)]
                 case .done:
-                    [Color(red: 0.30, green: 0.29, blue: 0.27).opacity(0.95), Color(red: 0.21, green: 0.21, blue: 0.20).opacity(0.96)]
+                    // Calm deep pine-slate sleeve with emerald emblem
+                    [Color(red: 0.18, green: 0.35, blue: 0.29), Color(red: 0.12, green: 0.24, blue: 0.20)]
                 }
                 innerCtx.fill(
                     Path(sleeveRect),
@@ -632,24 +630,24 @@ struct CompanionRendererView: View {
                 var sleeveRim = Path()
                 sleeveRim.move(to: CGPoint(x: cupCenter.x - topW * 0.55, y: sy0 + 0.3 * u))
                 sleeveRim.addLine(to: CGPoint(x: cupCenter.x + topW * 0.55, y: sy0 + 0.3 * u))
-                innerCtx.stroke(sleeveRim, with: .color(Color.white.opacity(mood == .idle ? 0.10 : 0.22)), style: StrokeStyle(lineWidth: max(0.5, 0.65 * u)))
+                innerCtx.stroke(sleeveRim, with: .color(Color.white.opacity(mood == .idle ? 0.10 : 0.26)), style: StrokeStyle(lineWidth: max(0.5, 0.65 * u)))
 
-                // Minimalist center status emblem dot on the sleeve
+                // Minimalist center emblem dot on the sleeve
                 let badgePulse: CGFloat = (mood == .working || mood == .attention)
-                    ? CGFloat(1.0 + 0.10 * sin(t * (mood == .attention ? 5.0 : 3.0)))
+                    ? CGFloat(1.0 + 0.09 * sin(t * (mood == .attention ? 5.0 : 3.0)))
                     : 1.0
-                let badgeR = 1.52 * u * badgePulse
+                let badgeR = 1.46 * u * badgePulse
                 let badgeY = (sy0 + sy1) * 0.5
                 let badgeColor: Color = switch mood {
                 case .idle: Color.white.opacity(0.28)
-                case .working: Color(red: 1.0, green: 0.88, blue: 0.36).opacity(0.98)
-                case .attention: Color(red: 1.0, green: 0.46, blue: 0.46).opacity(0.98)
-                case .done: Color(red: 0.32, green: 0.92, blue: 0.64).opacity(0.96)
+                case .working: Color.white.opacity(0.92)
+                case .attention: Color.white.opacity(0.96)
+                case .done: Color(red: 0.34, green: 0.94, blue: 0.66)
                 }
                 if mood != .idle {
                     innerCtx.fill(
-                        Path(ellipseIn: CGRect(x: cupCenter.x - badgeR * 1.9, y: badgeY - badgeR * 1.9, width: badgeR * 3.8, height: badgeR * 3.8)),
-                        with: .color(badgeColor.opacity(0.26))
+                        Path(ellipseIn: CGRect(x: cupCenter.x - badgeR * 1.85, y: badgeY - badgeR * 1.85, width: badgeR * 3.7, height: badgeR * 3.7)),
+                        with: .color(badgeColor.opacity(0.24))
                     )
                 }
                 innerCtx.fill(
@@ -696,32 +694,11 @@ struct CompanionRendererView: View {
                 }
             }
 
-            // Crisp 2-tier overhanging sip lid harmonized with cup mood tint
-            let (lidBaseA, lidBaseB, lidTopA, lidTopB): (Color, Color, Color, Color) = switch mood {
-            case .idle:
-                (
-                    Color(white: 0.80).opacity(idleDim + 0.08),
-                    Color(white: 0.66).opacity(idleDim + 0.04),
-                    Color(white: 0.84).opacity(idleDim + 0.05),
-                    Color(white: 0.70).opacity(idleDim)
-                )
-            case .working:
-                (
-                    Color(red: 1.0, green: 0.95, blue: 0.78),
-                    Color(red: 0.96, green: 0.80, blue: 0.36),
-                    Color(red: 1.0, green: 0.96, blue: 0.84),
-                    Color(red: 0.97, green: 0.84, blue: 0.46)
-                )
-            case .attention:
-                (
-                    Color(red: 1.0, green: 0.82, blue: 0.82),
-                    Color(red: 0.98, green: 0.52, blue: 0.52),
-                    Color(red: 1.0, green: 0.88, blue: 0.88),
-                    Color(red: 0.98, green: 0.62, blue: 0.62)
-                )
-            case .done:
-                (Color.white, Color(white: 0.91), Color(white: 0.98), Color(white: 0.90))
-            }
+            // Crisp 2-tier pure white overhanging sip lid across all active states
+            let lidBaseA: Color = mood == .idle ? Color(white: 0.80).opacity(idleDim + 0.08) : Color.white
+            let lidBaseB: Color = mood == .idle ? Color(white: 0.66).opacity(idleDim + 0.04) : Color(white: 0.91)
+            let lidTopA: Color = mood == .idle ? Color(white: 0.84).opacity(idleDim + 0.05) : Color(white: 0.98)
+            let lidTopB: Color = mood == .idle ? Color(white: 0.70).opacity(idleDim) : Color(white: 0.90)
 
             let lidBase = CGRect(
                 x: cupCenter.x - (topW * 0.5 + 1.2 * u),
