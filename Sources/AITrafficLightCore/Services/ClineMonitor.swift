@@ -50,7 +50,11 @@ public final class ClineMonitor: @unchecked Sendable {
         let hosts: [(id: String, dir: String)] = [
             ("code", "Code"),
             ("cursor", "Cursor"),
-            ("code-insiders", "Code - Insiders")
+            ("code-insiders", "Code - Insiders"),
+            ("windsurf", "Windsurf"),
+            ("trae", "Trae"),
+            ("antigravity", "Antigravity"),
+            ("vscodium", "VSCodium")
         ]
         let flavors: [(extId: String, name: String)] = [
             ("saoudrizwan.claude-dev", "Cline"),
@@ -129,7 +133,15 @@ public final class ClineMonitor: @unchecked Sendable {
             let rawTitle = item.titleIndex[item.taskId] ?? summary.firstTaskText
             let title = DateParsing.cleanTitle(rawTitle, fallback: "\(item.root.flavorName) 任务")
 
-            let hostSuffix = item.root.hostId == "cursor" ? " · Cursor" : ""
+            let hostSuffix: String
+            switch item.root.hostId {
+            case "cursor": hostSuffix = " · Cursor"
+            case "windsurf": hostSuffix = " · Windsurf"
+            case "trae": hostSuffix = " · Trae"
+            case "antigravity": hostSuffix = " · Antigravity"
+            case "vscodium": hostSuffix = " · VSCodium"
+            default: hostSuffix = ""
+            }
             let projectName = "\(item.root.flavorName)\(hostSuffix)"
             let convId = "\(item.root.hostId):\(item.root.flavorName.lowercased().replacingOccurrences(of: " ", with: "")):\(item.taskId)"
 

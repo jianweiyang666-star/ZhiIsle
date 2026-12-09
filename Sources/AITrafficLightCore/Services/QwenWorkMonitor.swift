@@ -1,8 +1,9 @@
 import Foundation
 
-/// Monitors Alibaba QwenWork (千问办公 / QwenWorkCN) desktop local SQLite (`data/agents.db`).
+/// Monitors Alibaba QwenWork (千问办公 / QwenWorkCN & QwenWork) desktop local SQLite (`data/agents.db`).
 public final class QwenWorkMonitor: @unchecked Sendable {
     public let databaseURL: URL
+    private let candidateDatabaseURLs: [URL]
     private let sqliteReader: SQLiteReader
     private let cacheLock = NSLock()
     private var lastSuccessfulResults: [ObservedConversation] = []
@@ -10,17 +11,46 @@ public final class QwenWorkMonitor: @unchecked Sendable {
     private let cacheTTL: TimeInterval = 30.0
     private static let maxRunningAge: TimeInterval = 15 * 60
 
+    public static func defaultCandidateDatabaseURLs(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> [URL] {
+        let appSupport = homeDirectory.appendingPathComponent("Library/Application Support", isDirectory: true)
+        return ["QwenWorkCN", "QwenWork"].map { dir in
+            appSupport
+                .appendingPathComponent(dir, isDirectory: true)
+                .appendingPathComponent("data/agents.db", isDirectory: false)
+        }
+    }
+
     public init(
-        databaseURL: URL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/QwenWorkCN/data/agents.db", isDirectory: false),
+        databaseURL: URL? = nil,
         sqliteReader: SQLiteReader = SQLiteReader()
     ) {
-        self.databaseURL = databaseURL
+        if let databaseURL {
+            self.databaseURL = databaseURL
+            self.candidateDatabaseURLs = [databaseURL]
+        } else {
+            let defaults = Self.defaultCandidateDatabaseURLs()
+            self.databaseURL = defaults[0]
+            self.candidateDatabaseURLs = defaults
+        }
         self.sqliteReader = sqliteReader
     }
 
+    private func resolveActiveDatabasePath() -> String? {
+        let existing = candidateDatabaseURLs.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard existing.count > 1 else {
+            return existing.first?.path
+        }
+        return existing.max { lhs, rhs in
+            let lDate = (try? FileManager.default.attributesOfItem(atPath: lhs.path)[.modificationDate] as? Date) ?? .distantPast
+            let rDate = (try? FileManager.default.attributesOfItem(atPath: rhs.path)[.modificationDate] as? Date) ?? .distantPast
+            return lDate < rDate
+        }?.path
+    }
+
     public func poll(now: Date = Date()) -> [ObservedConversation] {
-        guard FileManager.default.fileExists(atPath: databaseURL.path) else {
+        guard let activeDbPath = resolveActiveDatabasePath() else {
             return []
         }
 
@@ -41,7 +71,21 @@ public final class QwenWorkMonitor: @unchecked Sendable {
         ORDER BY updated_at DESC
         LIMIT 35
         """
-        guard let rows = sqliteReader.queryOptional(databasePath: databaseURL.path, sql: sql) else {
+        let fallbackSQL = """
+        SELECT
+            sc.id AS sub_chat_id,
+            sc.chat_id AS chat_id,
+            sc.name AS sub_name,
+            c.name AS chat_name,
+            COALESCE(sc.updated_at, c.updated_at, sc.created_at, c.created_at) AS updated_at
+        FROM sub_chats sc
+        LEFT JOIN chats c ON sc.chat_id = c.id
+        WHERE c.deleted_at IS NULL
+        ORDER BY updated_at DESC
+        LIMIT 35
+        """
+        guard let rows = sqliteReader.queryOptional(databasePath: activeDbPath, sql: sql)
+                ?? sqliteReader.queryOptional(databasePath: activeDbPath, sql: fallbackSQL) else {
             cacheLock.lock()
             let isFresh = lastSuccessfulAt.map { now.timeIntervalSince($0) <= cacheTTL } ?? false
             let cached = isFresh ? lastSuccessfulResults : []
@@ -61,7 +105,7 @@ public final class QwenWorkMonitor: @unchecked Sendable {
         ) latest ON m.sub_chat_id = latest.sub_chat_id AND m.sequence = latest.max_seq
         LIMIT 80
         """
-        if let msgRows = sqliteReader.queryOptional(databasePath: databaseURL.path, sql: msgSQL) {
+        if let msgRows = sqliteReader.queryOptional(databasePath: activeDbPath, sql: msgSQL) {
             for r in msgRows {
                 guard let subId = r["sub_chat_id"]?.stringValue, !subId.isEmpty else { continue }
                 latestMsgBySubChat[subId] = (
@@ -83,7 +127,7 @@ public final class QwenWorkMonitor: @unchecked Sendable {
         ORDER BY run_at DESC
         LIMIT 30
         """
-        if let runRows = sqliteReader.queryOptional(databasePath: databaseURL.path, sql: runSQL) {
+        if let runRows = sqliteReader.queryOptional(databasePath: activeDbPath, sql: runSQL) {
             for r in runRows {
                 if let runTs = Self.normalizeTimestamp(r["run_at"]?.doubleValue),
                    now.timeIntervalSince1970 - runTs <= Self.maxRunningAge {

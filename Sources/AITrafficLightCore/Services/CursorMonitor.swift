@@ -32,62 +32,97 @@ public final class CursorMonitor: @unchecked Sendable {
         ORDER BY COALESCE(lastUpdatedAt, createdAt) DESC
         LIMIT 35
         """
-        guard let rows = sqliteReader.queryOptional(databasePath: stateDatabaseURL.path, sql: headerSQL) else {
+        let cutoff = now.timeIntervalSince1970 - 48 * 3600
+        var parsedHeaders: [(id: String, baseTs: TimeInterval, headerDict: [String: Any])] = []
+        var diskDataById: [String: [String: Any]] = [:]
+
+        if let rows = sqliteReader.queryOptional(databasePath: stateDatabaseURL.path, sql: headerSQL) {
+            var candidateIds: [String] = []
+            for row in rows {
+                guard let cid = row["composerId"]?.stringValue, !cid.isEmpty,
+                      cid != "empty-state-draft" else {
+                    continue
+                }
+                let headerDict = Self.parseJSONObject(row["value"]?.stringValue)
+                if (headerDict["isDraft"] as? Bool) == true
+                    || (headerDict["isArchived"] as? Bool) == true
+                    || (headerDict["isSubagent"] as? Bool) == true
+                    || (headerDict["isBestOfNSubcomposer"] as? Bool) == true {
+                    continue
+                }
+
+                let rawCandidates: [Double?] = [
+                    row["lastUpdatedAt"]?.doubleValue,
+                    (headerDict["lastUpdatedAt"] as? Double) ?? (headerDict["lastUpdatedAt"] as? Int).map(Double.init),
+                    row["createdAt"]?.doubleValue,
+                    (headerDict["createdAt"] as? Double) ?? (headerDict["createdAt"] as? Int).map(Double.init)
+                ]
+                let validTs = rawCandidates.compactMap { v -> TimeInterval? in
+                    guard let v, v.isFinite, v > 0 else { return nil }
+                    return v > 1e12 ? (v / 1_000.0) : v
+                }
+                guard let baseTs = validTs.max(), baseTs >= cutoff else { continue }
+
+                parsedHeaders.append((cid, baseTs, headerDict))
+                if Self.isSafeKeyToken(cid) {
+                    candidateIds.append(cid)
+                }
+            }
+
+            if !candidateIds.isEmpty {
+                let quotedKeys = candidateIds.prefix(35).map { "'composerData:\($0)'" }.joined(separator: ",")
+                let kvSQL = "SELECT key, value FROM cursorDiskKV WHERE key IN (\(quotedKeys))"
+                if let kvRows = sqliteReader.queryOptional(databasePath: stateDatabaseURL.path, sql: kvSQL) {
+                    for kv in kvRows {
+                        guard let key = kv["key"]?.stringValue, key.hasPrefix("composerData:") else { continue }
+                        let cid = String(key.dropFirst("composerData:".count))
+                        let rawStr = kv["value"]?.stringValue
+                            ?? kv["value"]?.dataValue.flatMap { String(data: $0, encoding: .utf8) }
+                        diskDataById[cid] = Self.parseJSONObject(rawStr)
+                    }
+                }
+            }
+        } else if let legacyKVRows = sqliteReader.queryOptional(
+            databasePath: stateDatabaseURL.path,
+            sql: "SELECT key, value FROM cursorDiskKV WHERE key LIKE 'composerData:%' LIMIT 120"
+        ) {
+            // Fallback for older Cursor versions where `composerHeaders` table does not exist yet
+            var legacyEntries: [(id: String, baseTs: TimeInterval, disk: [String: Any])] = []
+            for kv in legacyKVRows {
+                guard let key = kv["key"]?.stringValue, key.hasPrefix("composerData:") else { continue }
+                let cid = String(key.dropFirst("composerData:".count))
+                guard !cid.isEmpty, cid != "empty-state-draft" else { continue }
+                let rawStr = kv["value"]?.stringValue
+                    ?? kv["value"]?.dataValue.flatMap { String(data: $0, encoding: .utf8) }
+                let disk = Self.parseJSONObject(rawStr)
+                if (disk["isDraft"] as? Bool) == true
+                    || (disk["isArchived"] as? Bool) == true
+                    || (disk["isSubagent"] as? Bool) == true
+                    || (disk["isBestOfNSubcomposer"] as? Bool) == true {
+                    continue
+                }
+                let rawCandidates: [Double?] = [
+                    (disk["lastUpdatedAt"] as? Double) ?? (disk["lastUpdatedAt"] as? Int).map(Double.init),
+                    (disk["createdAt"] as? Double) ?? (disk["createdAt"] as? Int).map(Double.init)
+                ]
+                let validTs = rawCandidates.compactMap { v -> TimeInterval? in
+                    guard let v, v.isFinite, v > 0 else { return nil }
+                    return v > 1e12 ? (v / 1_000.0) : v
+                }
+                guard let baseTs = validTs.max(), baseTs >= cutoff else { continue }
+                legacyEntries.append((cid, baseTs, disk))
+            }
+            legacyEntries.sort { $0.baseTs > $1.baseTs }
+            for entry in legacyEntries.prefix(35) {
+                parsedHeaders.append((entry.id, entry.baseTs, [:]))
+                diskDataById[entry.id] = entry.disk
+            }
+        } else {
             cacheLock.lock()
             let isFresh = lastSuccessfulAt.map { now.timeIntervalSince($0) <= cacheTTL } ?? false
             let cached = isFresh ? lastSuccessfulResults : []
             cacheLock.unlock()
             return cached
-        }
-
-        var candidateIds: [String] = []
-        var parsedHeaders: [(id: String, baseTs: TimeInterval, headerDict: [String: Any])] = []
-        let cutoff = now.timeIntervalSince1970 - 48 * 3600
-
-        for row in rows {
-            guard let cid = row["composerId"]?.stringValue, !cid.isEmpty,
-                  cid != "empty-state-draft" else {
-                continue
-            }
-            let headerDict = Self.parseJSONObject(row["value"]?.stringValue)
-            if (headerDict["isDraft"] as? Bool) == true
-                || (headerDict["isArchived"] as? Bool) == true
-                || (headerDict["isSubagent"] as? Bool) == true
-                || (headerDict["isBestOfNSubcomposer"] as? Bool) == true {
-                continue
-            }
-
-            let rawCandidates: [Double?] = [
-                row["lastUpdatedAt"]?.doubleValue,
-                (headerDict["lastUpdatedAt"] as? Double) ?? (headerDict["lastUpdatedAt"] as? Int).map(Double.init),
-                row["createdAt"]?.doubleValue,
-                (headerDict["createdAt"] as? Double) ?? (headerDict["createdAt"] as? Int).map(Double.init)
-            ]
-            let validTs = rawCandidates.compactMap { v -> TimeInterval? in
-                guard let v, v.isFinite, v > 0 else { return nil }
-                return v > 1e12 ? (v / 1_000.0) : v
-            }
-            guard let baseTs = validTs.max(), baseTs >= cutoff else { continue }
-
-            parsedHeaders.append((cid, baseTs, headerDict))
-            if Self.isSafeKeyToken(cid) {
-                candidateIds.append(cid)
-            }
-        }
-
-        var diskDataById: [String: [String: Any]] = [:]
-        if !candidateIds.isEmpty {
-            let quotedKeys = candidateIds.prefix(35).map { "'composerData:\($0)'" }.joined(separator: ",")
-            let kvSQL = "SELECT key, value FROM cursorDiskKV WHERE key IN (\(quotedKeys))"
-            if let kvRows = sqliteReader.queryOptional(databasePath: stateDatabaseURL.path, sql: kvSQL) {
-                for kv in kvRows {
-                    guard let key = kv["key"]?.stringValue, key.hasPrefix("composerData:") else { continue }
-                    let cid = String(key.dropFirst("composerData:".count))
-                    let rawStr = kv["value"]?.stringValue
-                        ?? kv["value"]?.dataValue.flatMap { String(data: $0, encoding: .utf8) }
-                    diskDataById[cid] = Self.parseJSONObject(rawStr)
-                }
-            }
         }
 
         var results: [ObservedConversation] = []
