@@ -524,13 +524,13 @@ struct CompanionRendererView: View {
             bobY = CGFloat(sin(t * 2.3)) * 0.55 * u
         }
 
-        // Soft diffused mood backlight behind the pure-white specialty cup (red priority > amber busy > done > idle)
+        // Soft diffused mood backlight behind the pure-white specialty cup (whisper-restrained Space-Gray harmony)
         let idleBreath = 0.045 + 0.025 * (0.5 + 0.5 * sin(t * 0.78))
         let glowColor: Color = switch mood {
         case .idle: Color.white.opacity(idleBreath)
-        case .working: Color(red: 0.96, green: 0.72, blue: 0.26).opacity(0.20)
-        case .attention: Color(red: 1.0, green: 0.30, blue: 0.34).opacity(0.26)
-        case .done: Color(red: 0.28, green: 0.88, blue: 0.62).opacity(0.19)
+        case .working: Color(red: 1.0, green: 0.88, blue: 0.66).opacity(0.16)
+        case .attention: Color(red: 1.0, green: 0.38, blue: 0.40).opacity(0.22)
+        case .done: Color(red: 0.30, green: 0.88, blue: 0.62).opacity(0.19)
         }
         let glowR = s * 0.45
         ctx.fill(
@@ -600,22 +600,19 @@ struct CompanionRendererView: View {
                 let paperSheen = CGRect(x: cupCenter.x - topW * 0.36, y: rimY + 2.4 * u, width: 2.1 * u, height: bodyH)
                 innerCtx.fill(Path(paperSheen), with: .color(Color.white.opacity(mood == .idle ? 0.10 : 0.38)))
 
-                // Semantic colored heat sleeve band (red priority > warm honey-amber busy > pine-emerald done > charcoal idle)
-                let sy0 = rimY + 5.2 * u
-                let sy1 = baseY - 2.3 * u
+                // Matte deep espresso/charcoal heat sleeve band (refined specialty coffee aesthetic)
+                let sy0 = rimY + 5.6 * u
+                let sy1 = baseY - 2.6 * u
                 let sleeveRect = CGRect(x: cupCenter.x - topW * 0.6, y: sy0, width: topW * 1.2, height: sy1 - sy0)
                 let sleeveColors: [Color] = switch mood {
                 case .idle:
                     [Color(white: 0.27).opacity(0.66), Color(white: 0.19).opacity(0.68)]
                 case .working:
-                    // Refined warm honey-amber sleeve (unmistakably yellow/busy without loud plastic yellow)
-                    [Color(red: 0.95, green: 0.69, blue: 0.18), Color(red: 0.78, green: 0.49, blue: 0.08)]
+                    [Color(red: 0.33, green: 0.28, blue: 0.24).opacity(0.95), Color(red: 0.22, green: 0.19, blue: 0.16).opacity(0.96)]
                 case .attention:
-                    // High-priority coral-crimson sleeve (instant red visibility for paused/waiting tasks)
-                    [Color(red: 0.96, green: 0.30, blue: 0.34), Color(red: 0.76, green: 0.14, blue: 0.20)]
+                    [Color(red: 0.37, green: 0.23, blue: 0.25).opacity(0.95), Color(red: 0.25, green: 0.16, blue: 0.18).opacity(0.96)]
                 case .done:
-                    // Calm deep pine-slate sleeve with emerald emblem
-                    [Color(red: 0.18, green: 0.35, blue: 0.29), Color(red: 0.12, green: 0.24, blue: 0.20)]
+                    [Color(red: 0.36, green: 0.32, blue: 0.26).opacity(0.95), Color(red: 0.24, green: 0.22, blue: 0.18).opacity(0.96)]
                 }
                 innerCtx.fill(
                     Path(sleeveRect),
@@ -630,23 +627,23 @@ struct CompanionRendererView: View {
                 var sleeveRim = Path()
                 sleeveRim.move(to: CGPoint(x: cupCenter.x - topW * 0.55, y: sy0 + 0.3 * u))
                 sleeveRim.addLine(to: CGPoint(x: cupCenter.x + topW * 0.55, y: sy0 + 0.3 * u))
-                innerCtx.stroke(sleeveRim, with: .color(Color.white.opacity(mood == .idle ? 0.10 : 0.26)), style: StrokeStyle(lineWidth: max(0.5, 0.65 * u)))
+                innerCtx.stroke(sleeveRim, with: .color(Color.white.opacity(mood == .idle ? 0.10 : 0.18)), style: StrokeStyle(lineWidth: max(0.5, 0.65 * u)))
 
-                // Minimalist center emblem dot on the sleeve
+                // Minimalist center status emblem dot on the dark sleeve
                 let badgePulse: CGFloat = (mood == .working || mood == .attention)
                     ? CGFloat(1.0 + 0.09 * sin(t * (mood == .attention ? 5.0 : 3.0)))
                     : 1.0
-                let badgeR = 1.46 * u * badgePulse
+                let badgeR = 1.48 * u * badgePulse
                 let badgeY = (sy0 + sy1) * 0.5
                 let badgeColor: Color = switch mood {
                 case .idle: Color.white.opacity(0.28)
-                case .working: Color.white.opacity(0.92)
-                case .attention: Color.white.opacity(0.96)
-                case .done: Color(red: 0.34, green: 0.94, blue: 0.66)
+                case .working: Color(red: 0.98, green: 0.78, blue: 0.44).opacity(0.96)
+                case .attention: Color(red: 1.0, green: 0.42, blue: 0.44).opacity(0.98)
+                case .done: Color(red: 0.32, green: 0.92, blue: 0.64).opacity(0.96)
                 }
                 if mood != .idle {
                     innerCtx.fill(
-                        Path(ellipseIn: CGRect(x: cupCenter.x - badgeR * 1.85, y: badgeY - badgeR * 1.85, width: badgeR * 3.7, height: badgeR * 3.7)),
+                        Path(ellipseIn: CGRect(x: cupCenter.x - badgeR * 1.9, y: badgeY - badgeR * 1.9, width: badgeR * 3.8, height: badgeR * 3.8)),
                         with: .color(badgeColor.opacity(0.24))
                     )
                 }
@@ -766,7 +763,7 @@ struct CompanionRendererView: View {
                 if alpha > 0.015 {
                     ctx.stroke(
                         steam,
-                        with: .color(Color(red: 1.0, green: 0.95, blue: 0.78).opacity(alpha)),
+                        with: .color(Color.white.opacity(alpha)),
                         style: StrokeStyle(lineWidth: max(0.85, 1.18 * u), lineCap: .round)
                     )
                 }

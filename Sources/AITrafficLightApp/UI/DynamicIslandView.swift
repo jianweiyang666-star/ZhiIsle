@@ -19,9 +19,9 @@ enum IslandMetrics {
             let height = max(28, coordinator.notchHeight)
             return CGSize(width: width, height: height)
         } else if coordinator.dockMode == .topIsland {
-            return CGSize(width: 176, height: 34)
+            return CGSize(width: 196, height: 34)
         } else {
-            return CGSize(width: 162, height: 36)
+            return CGSize(width: 184, height: 36)
         }
     }
 
@@ -337,36 +337,70 @@ struct DynamicIslandView: View {
         }
     }
 
+    private func compactStatusLabel(for mood: IslandMood) -> String {
+        switch mood {
+        case .idle: return "静置"
+        case .working: return "冲泡"
+        case .attention: return "停冲"
+        case .done: return "满杯"
+        }
+    }
+
+    private func compactStatusColor(for mood: IslandMood) -> Color {
+        switch mood {
+        case .idle: return Color.white.opacity(0.46)
+        case .working: return Color(red: 0.98, green: 0.80, blue: 0.42).opacity(0.92)
+        case .attention: return Color(red: 1.0, green: 0.50, blue: 0.50).opacity(0.96)
+        case .done: return Color(red: 0.34, green: 0.92, blue: 0.64).opacity(0.94)
+        }
+    }
+
     private var notchCompactBar: some View {
         let wing = IslandMetrics.notchWingWidth
         let mood = coordinator.activeMood
         let barHeight = max(28, coordinator.notchHeight)
 
         return HStack(spacing: 0) {
-            // Left wing (98pt): spacious animated pet playground symmetric with the right wing
+            // Left wing (98pt): 1:1 mirror of right traffic-light capsule (11pt leading + 83pt capsule + 4pt trailing = 98pt)
             Button {
                 onTapExpand(.all)
             } label: {
-                CompanionRendererView(
-                    theme: coordinator.theme,
-                    mood: mood,
-                    size: 27,
-                    stageWidth: 84,
-                    isCompactStage: true,
-                    allowExcursionHandoff: false,
-                    pokeNonce: coordinator.pokeNonce,
-                    sharedLastPokeTime: coordinator.lastPokeTimestamp,
-                    sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
-                    sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
-                    isPaused: !coordinator.isIslandVisible,
-                    timelineInterval: coordinator.animationTimelineInterval(for: mood),
-                    useCustomTimelineInterval: true,
-                    staticTime: staticTime,
-                    forceEasterEgg: forceEasterEgg
+                HStack(spacing: 5) {
+                    CompanionRendererView(
+                        theme: coordinator.theme,
+                        mood: mood,
+                        size: 22,
+                        stageWidth: 22,
+                        isCompactStage: true,
+                        allowExcursionHandoff: false,
+                        pokeNonce: coordinator.pokeNonce,
+                        sharedLastPokeTime: coordinator.lastPokeTimestamp,
+                        sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
+                        sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
+                        isPaused: !coordinator.isIslandVisible,
+                        timelineInterval: coordinator.animationTimelineInterval(for: mood),
+                        useCustomTimelineInterval: true,
+                        staticTime: staticTime,
+                        forceEasterEgg: forceEasterEgg
+                    )
+
+                    Text(compactStatusLabel(for: mood))
+                        .font(.system(size: 11.2, weight: .semibold, design: .rounded))
+                        .foregroundStyle(compactStatusColor(for: mood))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .contentTransition(.opacity)
+                        .animation(.easeInOut(duration: 0.22), value: mood)
+                }
+                .frame(width: 83, height: 24)
+                .background(Color.white.opacity(0.075), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
                 )
-                .padding(.leading, 8)
-                .padding(.trailing, 6)
-                .frame(width: wing, height: barHeight, alignment: .center)
+                .padding(.leading, 11)
+                .padding(.trailing, 4)
+                .frame(width: wing, height: barHeight, alignment: .trailing)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -410,24 +444,41 @@ struct DynamicIslandView: View {
             Button {
                 onTapExpand(.all)
             } label: {
-                CompanionRendererView(
-                    theme: coordinator.theme,
-                    mood: mood,
-                    size: 27,
-                    stageWidth: 54,
-                    isCompactStage: true,
-                    allowExcursionHandoff: false,
-                    pokeNonce: coordinator.pokeNonce,
-                    sharedLastPokeTime: coordinator.lastPokeTimestamp,
-                    sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
-                    sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
-                    isPaused: !coordinator.isIslandVisible,
-                    timelineInterval: coordinator.animationTimelineInterval(for: mood),
-                    useCustomTimelineInterval: true,
-                    staticTime: staticTime,
-                    forceEasterEgg: forceEasterEgg
+                HStack(spacing: 4.5) {
+                    CompanionRendererView(
+                        theme: coordinator.theme,
+                        mood: mood,
+                        size: 22,
+                        stageWidth: 22,
+                        isCompactStage: true,
+                        allowExcursionHandoff: false,
+                        pokeNonce: coordinator.pokeNonce,
+                        sharedLastPokeTime: coordinator.lastPokeTimestamp,
+                        sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
+                        sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
+                        isPaused: !coordinator.isIslandVisible,
+                        timelineInterval: coordinator.animationTimelineInterval(for: mood),
+                        useCustomTimelineInterval: true,
+                        staticTime: staticTime,
+                        forceEasterEgg: forceEasterEgg
+                    )
+
+                    Text(compactStatusLabel(for: mood))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(compactStatusColor(for: mood))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .contentTransition(.opacity)
+                        .animation(.easeInOut(duration: 0.22), value: mood)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(Color.white.opacity(0.075), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
                 )
-                .contentShape(Rectangle())
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
 
