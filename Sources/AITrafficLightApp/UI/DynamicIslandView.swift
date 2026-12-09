@@ -48,9 +48,9 @@ enum IslandMetrics {
         let baseListHeight = expandedListHeight(for: coordinator.filteredTasks.count)
         let minPopoverHeight: CGFloat = coordinator.isPushSettingsOpen
             ? 272
-            : (coordinator.isMoreMenuOpen
+            : ((coordinator.isMoreMenuOpen || coordinator.isUsagePopoverOpen)
                 ? 226
-                : ((coordinator.isPlatformPickerOpen || coordinator.isUsagePopoverOpen) ? 196 : 0))
+                : (coordinator.isPlatformPickerOpen ? 196 : 0))
         let listHeight = max(baseListHeight, minPopoverHeight)
         // Minimalist chrome: hero (50 + top 8/6 + bottom 12) + hairline (0.5) + bottom cushion (8)
         let baseChrome: CGFloat = coordinator.isNotchActive ? 80 : 78
@@ -61,7 +61,7 @@ enum IslandMetrics {
 
     @MainActor
     static func maxStageHeight(for coordinator: MonitorCoordinator) -> CGFloat {
-        let notchClearance: CGFloat = coordinator.isNotchActive ? max(38, coordinator.notchHeight) : 10
+        let notchClearance: CGFloat = coordinator.isNotchActive ? max(38, coordinator.notchHeight) : 28
         let baseChrome: CGFloat = 92
         let maxListOrPopover: CGFloat = 278
         let errorBannerHeight: CGFloat = 36
@@ -571,11 +571,15 @@ struct DynamicIslandView: View {
         }()
 
         return Button {
+            let willOpen = !coordinator.isUsagePopoverOpen
             withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
                 coordinator.isMoreMenuOpen = false
                 coordinator.isPlatformPickerOpen = false
                 coordinator.isPushSettingsOpen = false
-                coordinator.isUsagePopoverOpen.toggle()
+                coordinator.isUsagePopoverOpen = willOpen
+            }
+            if willOpen {
+                coordinator.refreshNow(forceUsage: true)
             }
         } label: {
             HStack(spacing: 3.5) {
@@ -785,6 +789,7 @@ struct DynamicIslandView: View {
                     coordinator.isMoreMenuOpen = false
                     coordinator.isUsagePopoverOpen = true
                 }
+                coordinator.refreshNow(forceUsage: true)
             }
 
             moreMenuNavRow(icon: pushOn ? "bell.badge" : "bell", title: "手机 / 手表推送", detail: pushOn ? "已开启" : "未开启") {
@@ -1185,9 +1190,9 @@ struct DynamicIslandView: View {
         let baseHeight = IslandMetrics.expandedListHeight(for: items.count)
         let minPopoverHeight: CGFloat = coordinator.isPushSettingsOpen
             ? 272
-            : (coordinator.isMoreMenuOpen
+            : ((coordinator.isMoreMenuOpen || coordinator.isUsagePopoverOpen)
                 ? 226
-                : ((coordinator.isPlatformPickerOpen || coordinator.isUsagePopoverOpen) ? 196 : 0))
+                : (coordinator.isPlatformPickerOpen ? 196 : 0))
         let viewportHeight = max(baseHeight, minPopoverHeight)
         let isScrollable = items.count >= 3
 

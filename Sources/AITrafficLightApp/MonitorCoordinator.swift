@@ -563,6 +563,10 @@ public final class MonitorCoordinator: ObservableObject {
     public func stop() {
         pollTimer?.cancel()
         pollTimer = nil
+        pokeClearTask?.cancel()
+        pokeClearTask = nil
+        pokeCameoEndTask?.cancel()
+        pokeCameoEndTask = nil
         autoReadCheckWorkItem?.cancel()
         autoReadCheckWorkItem = nil
         if let observer = powerStateObserver {
@@ -734,6 +738,7 @@ public final class MonitorCoordinator: ObservableObject {
         stateEpoch &+= 1
         tasks.removeAll { $0.uniqueKey == task.uniqueKey }
         greenFirstSeenAt.removeValue(forKey: task.uniqueKey)
+        recordMoodTransitionIfNeeded()
         let store = stateStore
         let now = Date()
         pollQueue.async {
@@ -751,6 +756,7 @@ public final class MonitorCoordinator: ObservableObject {
         let snapshot = tasks
         tasks.removeAll { $0.state == .green }
         greenFirstSeenAt.removeAll()
+        recordMoodTransitionIfNeeded()
         let store = stateStore
         let now = Date()
         pollQueue.async {

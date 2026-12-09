@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private let positionDefaultsKey = "XiaoZhiNotchIsland.FloatingTopCenter"
     private let dockModeDefaultsKey = "XiaoZhiNotchIsland.DockMode"
-    private let launchAgentLabel = "com.ainotchisland.app"
+    private let launchAgentLabel = "com.xiaozhi.zhiisle.app"
 
     private var notchScreenLevel: NSWindow.Level {
         NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
@@ -64,6 +64,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        hoverOpenWorkItem?.cancel()
+        hoverOpenWorkItem = nil
+        hoverCloseWorkItem?.cancel()
+        hoverCloseWorkItem = nil
+        collapseShrinkWorkItem?.cancel()
+        collapseShrinkWorkItem = nil
         coordinator.stop()
         if let globalClickMonitor {
             NSEvent.removeMonitor(globalClickMonitor)

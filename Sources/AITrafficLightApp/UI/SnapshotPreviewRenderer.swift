@@ -93,10 +93,10 @@ enum SnapshotPreviewRenderer {
 
     private static var xiaozhiEasterEggMatrixView: some View {
         let moods: [(IslandMood, String)] = [
-            (.idle, "空闲彩蛋 · 盖被补觉"),
-            (.working, "进行中彩蛋 · 端电脑手冲"),
-            (.attention, "待处理彩蛋 · 推眼镜亮灯泡"),
-            (.done, "已完成彩蛋 · 举咖啡比耶")
+            (.idle, "空闲彩蛋 · 打盹惊醒"),
+            (.working, "进行中彩蛋 · 亲手手冲"),
+            (.attention, "待处理彩蛋 · 推镜亮灯"),
+            (.done, "已完成彩蛋 · 慢品美式")
         ]
         return VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
