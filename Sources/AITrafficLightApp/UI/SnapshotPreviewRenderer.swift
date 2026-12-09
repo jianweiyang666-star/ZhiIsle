@@ -23,12 +23,16 @@ enum SnapshotPreviewRenderer {
             to: outputDir.appendingPathComponent("04_expanded_coffee_default.png")
         )
         try savePNG(
-            view: expandedIslandPreview(mood: .working, isNotch: true, forceEasterEgg: true, toast: "小智出来透气啦，来口深烘美式"),
+            view: expandedIslandPreview(mood: .working, isNotch: true, forceEasterEgg: true, pokeCount: 1),
             to: outputDir.appendingPathComponent("05_expanded_xiaozhi_summoned.png")
         )
         try savePNG(
+            view: expandedIslandPreview(mood: .attention, isNotch: true, forceEasterEgg: true, pokeCount: 2),
+            to: outputDir.appendingPathComponent("06_expanded_xiaozhi_thinking.png")
+        )
+        try savePNG(
             view: expandedIslandPreview(mood: .done, isNotch: false, forceEasterEgg: false),
-            to: outputDir.appendingPathComponent("06_expanded_done_coffee.png")
+            to: outputDir.appendingPathComponent("07_expanded_done_coffee.png")
         )
     }
 
@@ -190,7 +194,7 @@ enum SnapshotPreviewRenderer {
         mood: IslandMood,
         isNotch: Bool,
         forceEasterEgg: Bool,
-        toast: String? = nil
+        pokeCount: Int = 0
     ) -> some View {
         let coord = MonitorCoordinator()
         coord.theme = .xiaozhi
@@ -200,8 +204,10 @@ enum SnapshotPreviewRenderer {
         coord.notchHeight = 32
         coord.previewMoodOverride = mood
         coord.isDrawerOpen = true
-        if forceEasterEgg && toast != nil {
-            coord.pokeCompanion()
+        if forceEasterEgg && pokeCount > 0 {
+            for _ in 0..<pokeCount {
+                coord.pokeCompanion()
+            }
         }
 
         let size = IslandMetrics.expandedIslandSize(for: coord)
