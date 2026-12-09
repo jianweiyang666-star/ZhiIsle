@@ -1088,13 +1088,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Status Bar Icon
 
+    private lazy var menuBarTakeawayCupIcon: NSImage = {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setFill()
+
+            // 1. Upper 2-tier overhanging domed sip lid
+            let lidTop = NSBezierPath(
+                roundedRect: NSRect(x: 4.1, y: 13.8, width: 9.8, height: 1.9),
+                xRadius: 0.9,
+                yRadius: 0.9
+            )
+            lidTop.fill()
+
+            let lidBase = NSBezierPath(
+                roundedRect: NSRect(x: 2.7, y: 12.1, width: 12.6, height: 2.1),
+                xRadius: 0.95,
+                yRadius: 0.95
+            )
+            lidBase.fill()
+
+            // 2. Tapered specialty takeaway paper cup body below lid seam
+            let body = NSBezierPath()
+            body.move(to: NSPoint(x: 3.7, y: 11.2))
+            body.line(to: NSPoint(x: 14.3, y: 11.2))
+            body.line(to: NSPoint(x: 12.9, y: 2.3))
+            body.curve(
+                to: NSPoint(x: 11.9, y: 1.5),
+                controlPoint1: NSPoint(x: 12.8, y: 1.8),
+                controlPoint2: NSPoint(x: 12.4, y: 1.5)
+            )
+            body.line(to: NSPoint(x: 6.1, y: 1.5))
+            body.curve(
+                to: NSPoint(x: 5.1, y: 2.3),
+                controlPoint1: NSPoint(x: 5.6, y: 1.5),
+                controlPoint2: NSPoint(x: 5.2, y: 1.8)
+            )
+            body.close()
+            body.fill()
+
+            // 3. Crisp SF-Symbol-style sleeve grooves & center emblem cutout
+            if let ctx = NSGraphicsContext.current?.cgContext {
+                ctx.saveGState()
+                ctx.setBlendMode(.clear)
+                ctx.fill(CGRect(x: 3.0, y: 8.65, width: 12.0, height: 0.95))
+                ctx.fill(CGRect(x: 3.0, y: 3.85, width: 12.0, height: 0.95))
+                ctx.fillEllipse(in: CGRect(x: 7.55, y: 5.25, width: 2.9, height: 2.9))
+                ctx.restoreGState()
+            }
+            return true
+        }
+        img.isTemplate = true
+        img.accessibilityDescription = "智屿"
+        return img
+    }()
+
     private func updateStatusBarIcon() {
         guard let button = statusItem?.button else { return }
-        let symbol = coordinator.theme.symbolName
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "智屿")
-            ?? NSImage(systemSymbolName: "sparkles", accessibilityDescription: "智屿")
-        image?.isTemplate = true
-        button.image = image
+        button.image = menuBarTakeawayCupIcon
 
         let alertCount = coordinator.redCount + coordinator.greenCount
         button.title = alertCount > 0 ? " \(alertCount)" : ""
