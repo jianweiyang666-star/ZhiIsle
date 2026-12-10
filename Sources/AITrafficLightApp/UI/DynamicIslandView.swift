@@ -48,9 +48,11 @@ enum IslandMetrics {
         let baseListHeight = expandedListHeight(for: coordinator.filteredTasks.count)
         let minPopoverHeight: CGFloat = coordinator.isPushSettingsOpen
             ? 272
-            : ((coordinator.isMoreMenuOpen || coordinator.isUsagePopoverOpen)
-                ? 226
-                : (coordinator.isPlatformPickerOpen ? 196 : 0))
+            : (coordinator.isUsagePopoverOpen
+                ? max(226, 154 + CGFloat(min(6, max(1, coordinator.usageSnapshot.byApp.count))) * 19)
+                : (coordinator.isMoreMenuOpen
+                    ? 226
+                    : (coordinator.isPlatformPickerOpen ? 196 : 0)))
         let listHeight = max(baseListHeight, minPopoverHeight)
         // Minimalist chrome: hero (50 + top 8/6 + bottom 12) + hairline (0.5) + bottom cushion (8)
         let baseChrome: CGFloat = coordinator.isNotchActive ? 80 : 78
@@ -1149,9 +1151,7 @@ struct DynamicIslandView: View {
                     .foregroundStyle(.white.opacity(enabled ? 0.94 : 0.48))
                     .lineLimit(1)
                 Spacer(minLength: 2)
-                Circle()
-                    .fill(tint.opacity(enabled ? 0.90 : 0.24))
-                    .frame(width: 5.5, height: 5.5)
+                AIAppLogoMark(app: app, size: 11.5, muted: !enabled)
             }
             .padding(.horizontal, 6.5)
             .padding(.vertical, 4.5)
@@ -1161,7 +1161,7 @@ struct DynamicIslandView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(enabled ? tint.opacity(0.24) : Color.white.opacity(0.06), lineWidth: 0.6)
+                    .strokeBorder(enabled ? tint.opacity(0.28) : Color.white.opacity(0.06), lineWidth: 0.6)
             )
             .contentShape(Rectangle())
         }
@@ -1223,16 +1223,7 @@ struct DynamicIslandView: View {
     }
 
     private func tintColor(for app: AIApp) -> Color {
-        switch app {
-        case .antigravity: return Color(red: 0.56, green: 0.76, blue: 1.0)
-        case .codex: return Color(red: 0.34, green: 0.94, blue: 0.88)
-        case .claude: return Color(red: 1.0, green: 0.72, blue: 0.48)
-        case .workBuddy: return Color(red: 0.45, green: 0.73, blue: 1.0)
-        case .cursor: return Color(red: 0.70, green: 0.56, blue: 1.0)
-        case .qwenWork: return Color(red: 0.38, green: 0.68, blue: 1.0)
-        case .openCode: return Color(red: 0.32, green: 0.88, blue: 0.66)
-        case .cline: return Color(red: 1.0, green: 0.50, blue: 0.72)
-        }
+        AIAppBrandStyle.primaryColor(for: app)
     }
 
     @ViewBuilder
@@ -1241,9 +1232,11 @@ struct DynamicIslandView: View {
         let baseHeight = IslandMetrics.expandedListHeight(for: items.count)
         let minPopoverHeight: CGFloat = coordinator.isPushSettingsOpen
             ? 272
-            : ((coordinator.isMoreMenuOpen || coordinator.isUsagePopoverOpen)
-                ? 226
-                : (coordinator.isPlatformPickerOpen ? 196 : 0))
+            : (coordinator.isUsagePopoverOpen
+                ? max(226, 154 + CGFloat(min(6, max(1, coordinator.usageSnapshot.byApp.count))) * 19)
+                : (coordinator.isMoreMenuOpen
+                    ? 226
+                    : (coordinator.isPlatformPickerOpen ? 196 : 0)))
         let viewportHeight = max(baseHeight, minPopoverHeight)
         let isScrollable = items.count >= 3
 
@@ -1486,6 +1479,8 @@ struct DynamicIslandView: View {
 
                 usageMiniBar
 
+                usageMiniLegend
+
                 Spacer(minLength: 4)
 
                 usageRightStatusBadge
@@ -1514,37 +1509,85 @@ struct DynamicIslandView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("点击查看今日各平台本地 Token 用量与每日预算提醒设置")
+        .help(usageSummaryHelpText)
+    }
+
+    private var usageSummaryHelpText: String {
+        let snap = coordinator.usageSnapshot
+        guard !snap.byApp.isEmpty, snap.todayTotalTokens > 0 else {
+            return "点击查看今日各平台本地 Token 用量与每日预算提醒设置"
+        }
+        let total = Double(max(1, snap.todayTotalTokens))
+        let parts = snap.byApp.prefix(5).map { item -> String in
+            let pct = Int(round(Double(item.todayTokens) / total * 100.0))
+            return "\(item.app.shortTag) \(UsageSnapshot.formatTokens(item.todayTokens)) (\(pct)%)"
+        }
+        return "今日各平台用量：\(parts.joined(separator: " · "))（点击查看详情与预算设置）"
     }
 
     private var usageMiniBar: some View {
         let snap = coordinator.usageSnapshot
+        let shownApps = Array(snap.byApp.prefix(4))
+        let displayedSum = max(1, shownApps.reduce(0) { $0 + $1.todayTokens })
         return GeometryReader { geo in
             let w = geo.size.width
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.12))
-                if let ratio = coordinator.budgetUsageRatio {
-                    let frac = min(max(ratio, 0), 1)
-                    let fillCol: Color = ratio >= 1.0
-                        ? IslandMood.attention.accentColor
-                        : (ratio >= 0.8 ? Color.orange : Color(red: 0.32, green: 0.86, blue: 0.65))
+                Capsule().fill(Color.white.opacity(0.13))
+                if let ratio = coordinator.budgetUsageRatio, ratio >= 1.0 {
                     Capsule()
-                        .fill(fillCol)
-                        .frame(width: max(4, w * frac))
-                } else if snap.todayTotalTokens > 0 {
-                    HStack(spacing: 1) {
-                        ForEach(snap.byApp.prefix(4)) { item in
-                            let frac = Double(item.todayTokens) / Double(max(1, snap.todayTotalTokens))
+                        .fill(IslandMood.attention.accentColor)
+                        .frame(width: w)
+                } else if snap.todayTotalTokens > 0 && !shownApps.isEmpty {
+                    let targetW: CGFloat = {
+                        if let ratio = coordinator.budgetUsageRatio {
+                            return max(6, w * min(max(ratio, 0), 1))
+                        }
+                        return w
+                    }()
+                    let gap: CGFloat = shownApps.count > 1 ? 1.5 : 0
+                    let availW = max(4, targetW - gap * CGFloat(max(0, shownApps.count - 1)))
+                    HStack(spacing: gap) {
+                        ForEach(shownApps) { item in
+                            let frac = Double(item.todayTokens) / Double(displayedSum)
                             Rectangle()
-                                .fill(tintColor(for: item.app))
-                                .frame(width: max(3, w * frac))
+                                .fill(AIAppBrandStyle.barGradient(for: item.app))
+                                .frame(width: max(3, availW * frac))
                         }
                     }
+                    .frame(width: targetW, alignment: .leading)
                     .clipShape(Capsule())
                 }
             }
         }
-        .frame(width: 64, height: 5)
+        .frame(width: 72, height: 6)
+    }
+
+    @ViewBuilder
+    private var usageMiniLegend: some View {
+        let snap = coordinator.usageSnapshot
+        if snap.todayTotalTokens > 0 && !snap.byApp.isEmpty {
+            let total = Double(max(1, snap.todayTotalTokens))
+            let topTwo = Array(snap.byApp.prefix(2))
+            HStack(spacing: 5.5) {
+                ForEach(topTwo) { item in
+                    let pct = max(1, Int(round(Double(item.todayTokens) / total * 100.0)))
+                    HStack(spacing: 2.5) {
+                        AIAppLogoMark(app: item.app, size: 9.5)
+                        Text("\(pct)%")
+                            .font(.system(size: 9.2, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(AIAppBrandStyle.badgeTextColor(for: item.app).opacity(0.95))
+                    }
+                    .fixedSize(horizontal: true, vertical: true)
+                }
+                if snap.byApp.count > 2 {
+                    Text("+\(snap.byApp.count - 2)")
+                        .font(.system(size: 8.8, weight: .medium, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.46))
+                        .fixedSize(horizontal: true, vertical: true)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -1558,20 +1601,26 @@ struct DynamicIslandView: View {
                 .foregroundStyle(col)
                 .fixedSize(horizontal: true, vertical: true)
         } else if let rl = snap.codexRateLimits, let p = rl.primaryUsedPercent {
-            Text("Codex 5h \(p)%")
-                .font(.system(size: 9.8, weight: .medium, design: .rounded))
-                .foregroundStyle(p >= 80 ? Color.orange : .white.opacity(0.70))
-                .fixedSize(horizontal: true, vertical: true)
+            HStack(spacing: 3) {
+                AIAppLogoMark(app: .codex, size: 9.5)
+                Text("5h \(p)%")
+                    .font(.system(size: 9.8, weight: .medium, design: .rounded))
+                    .foregroundStyle(p >= 80 ? Color.orange : AIAppBrandStyle.badgeTextColor(for: .codex).opacity(0.92))
+            }
+            .fixedSize(horizontal: true, vertical: true)
         } else if snap.highContextTaskCount > 0 {
             Text("\(snap.highContextTaskCount) 个高上下文")
                 .font(.system(size: 9.8, weight: .semibold, design: .rounded))
                 .foregroundStyle(Color.orange.opacity(0.95))
                 .fixedSize(horizontal: true, vertical: true)
         } else if let top = snap.byApp.first {
-            Text("\(top.app.shortTag) 最多")
-                .font(.system(size: 9.8, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.62))
-                .fixedSize(horizontal: true, vertical: true)
+            HStack(spacing: 3) {
+                AIAppLogoMark(app: top.app, size: 9.5)
+                Text("\(top.app.shortTag) 最多")
+                    .font(.system(size: 9.8, weight: .medium, design: .rounded))
+                    .foregroundStyle(AIAppBrandStyle.badgeTextColor(for: top.app).opacity(0.88))
+            }
+            .fixedSize(horizontal: true, vertical: true)
         } else {
             Text("纯本地统计")
                 .font(.system(size: 9.8, weight: .medium, design: .rounded))
@@ -1662,8 +1711,8 @@ struct DynamicIslandView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 6)
         } else {
-            VStack(spacing: 5) {
-                ForEach(snap.byApp.prefix(4)) { item in
+            VStack(spacing: 5.5) {
+                ForEach(snap.byApp.prefix(6)) { item in
                     usagePlatformRow(item: item, total: max(1, snap.todayTotalTokens))
                 }
             }
@@ -1671,26 +1720,28 @@ struct DynamicIslandView: View {
     }
 
     private func usagePlatformRow(item: PlatformUsageSummary, total: Int) -> some View {
-        let tint = tintColor(for: item.app)
         let frac = min(max(Double(item.todayTokens) / Double(total), 0.04), 1.0)
         let pct = Int(round(Double(item.todayTokens) / Double(total) * 100.0))
         return HStack(spacing: 6) {
-            Circle().fill(tint).frame(width: 6, height: 6)
+            AIAppLogoMark(app: item.app, size: 12.5)
             Text(item.app.shortTag)
                 .font(.system(size: 10.2, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.88))
+                .foregroundStyle(.white.opacity(0.90))
                 .frame(width: 58, alignment: .leading)
                 .lineLimit(1)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.10))
-                    Capsule().fill(tint.opacity(0.85)).frame(width: max(4, geo.size.width * frac))
+                    Capsule().fill(Color.white.opacity(0.11))
+                    Capsule()
+                        .fill(AIAppBrandStyle.barGradient(for: item.app))
+                        .frame(width: max(5, geo.size.width * frac))
                 }
             }
-            .frame(height: 5)
+            .frame(height: 5.5)
             Text("\(UsageSnapshot.formatTokens(item.todayTokens)) (\(pct)%)")
                 .font(.system(size: 9.8, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.70))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.74))
                 .frame(width: 82, alignment: .trailing)
         }
     }
@@ -2427,9 +2478,12 @@ private struct IslandTaskRow: View {
 
                             Spacer(minLength: 4)
 
-                            Text(task.app.shortTag)
-                                .font(.system(size: 9.8, weight: .medium, design: .rounded))
-                                .foregroundStyle(appTint.opacity(0.82))
+                            HStack(spacing: 3.5) {
+                                AIAppLogoMark(app: task.app, size: 9.5)
+                                Text(task.app.shortTag)
+                                    .font(.system(size: 9.8, weight: .medium, design: .rounded))
+                                    .foregroundStyle(appTint.opacity(0.92))
+                            }
                         }
 
                         HStack(spacing: 5) {
@@ -2515,16 +2569,7 @@ private struct IslandTaskRow: View {
     }
 
     private var appTint: Color {
-        switch task.app {
-        case .antigravity: return Color(red: 0.56, green: 0.76, blue: 1.0)
-        case .codex: return Color(red: 0.34, green: 0.94, blue: 0.88)
-        case .claude: return Color(red: 1.0, green: 0.72, blue: 0.48)
-        case .workBuddy: return Color(red: 0.45, green: 0.73, blue: 1.0)
-        case .cursor: return Color(red: 0.70, green: 0.56, blue: 1.0)
-        case .qwenWork: return Color(red: 0.38, green: 0.68, blue: 1.0)
-        case .openCode: return Color(red: 0.32, green: 0.88, blue: 0.66)
-        case .cline: return Color(red: 1.0, green: 0.50, blue: 0.72)
-        }
+        AIAppBrandStyle.badgeTextColor(for: task.app)
     }
 
     private func relativeTimeString(from date: Date) -> String {
