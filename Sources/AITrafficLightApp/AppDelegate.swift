@@ -306,6 +306,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pushMenuItem.target = self
         menu.addItem(pushMenuItem)
 
+        // ESP32-S3 Desk Hardware Monitor submenu (1-to-1 paired + USB direct fallback)
+        let bridge = coordinator.hardwareBridge
+        let espMenuItem = NSMenuItem(title: bridge.menuStatusTitle, action: nil, keyEquivalent: "")
+        let espSubmenu = NSMenu()
+        let espEnableItem = NSMenuItem(
+            title: bridge.isEnabled ? "✓ 开启 ESP32 桌面副屏联动" : "开启 ESP32 桌面副屏联动",
+            action: #selector(toggleESP32BridgeAction),
+            keyEquivalent: ""
+        )
+        espEnableItem.target = self
+        espSubmenu.addItem(espEnableItem)
+
+        let espUSBItem = NSMenuItem(
+            title: bridge.usbDirectEnabled ? "✓ 允许 USB 数据线直连兜底" : "允许 USB 数据线直连兜底",
+            action: #selector(toggleESP32USBAction),
+            keyEquivalent: ""
+        )
+        espUSBItem.target = self
+        espSubmenu.addItem(espUSBItem)
+
+        espSubmenu.addItem(NSMenuItem.separator())
+
+        if !bridge.discoveredDevices.isEmpty {
+            let header = NSMenuItem(title: "局域网发现的小电视（点击绑定）：", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            espSubmenu.addItem(header)
+            for dev in bridge.discoveredDevices {
+                let isBound = !bridge.boundDeviceID.isEmpty &&
+                    dev.id.caseInsensitiveCompare(bridge.boundDeviceID) == .orderedSame
+                let mark = isBound ? "✓ " : "   "
+                let item = NSMenuItem(
+                    title: "\(mark)\(dev.name)（\(dev.host)）",
+                    action: #selector(selectDiscoveredESP32Action(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = dev
+                espSubmenu.addItem(item)
+            }
+            espSubmenu.addItem(NSMenuItem.separator())
+        }
+
+        let pairHint = bridge.hasValidPairCode
+            ? "绑定/修改地址与配对码（当前：\(bridge.consoleHostDisplay)）..."
+            : "输入小电视地址与 4 位配对码..."
+        let espPairItem = NSMenuItem(
+            title: pairHint,
+            action: #selector(configureESP32PairingAction),
+            keyEquivalent: ""
+        )
+        espPairItem.target = self
+        espSubmenu.addItem(espPairItem)
+
+        if bridge.hasValidPairCode || !bridge.boundDeviceID.isEmpty || !bridge.customHost.isEmpty {
+            let unbindItem = NSMenuItem(
+                title: "解绑当前小电视（换设备 / 换人用）",
+                action: #selector(unbindESP32Action),
+                keyEquivalent: ""
+            )
+            unbindItem.target = self
+            espSubmenu.addItem(unbindItem)
+        }
+
+        espSubmenu.addItem(NSMenuItem.separator())
+
+        let espSyncItem = NSMenuItem(title: "立即同步状态", action: #selector(syncESP32NowAction), keyEquivalent: "")
+        espSyncItem.target = self
+        espSubmenu.addItem(espSyncItem)
+
+        let espConsoleItem = NSMenuItem(
+            title: "打开小电视网页控制台（\(bridge.consoleHostDisplay)）",
+            action: #selector(openESP32ConsoleAction),
+            keyEquivalent: ""
+        )
+        espConsoleItem.target = self
+        espConsoleItem.isEnabled = (bridge.consoleURL != nil)
+        espSubmenu.addItem(espConsoleItem)
+
+        espMenuItem.submenu = espSubmenu
+        menu.addItem(espMenuItem)
+
         // Showcase animation preview submenu
         let previewLabel: String
         if let override = coordinator.previewMoodOverride {
@@ -1292,6 +1373,107 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? FileManager.default.removeItem(at: plistURL)
         } else {
             installLaunchAgent(at: plistURL)
+        }
+    }
+
+    @objc private func toggleESP32BridgeAction() {
+        coordinator.hardwareBridge.isEnabled.toggle()
+        if coordinator.hardwareBridge.isEnabled {
+            coordinator.syncHardwareBridge(force: true)
+        }
+    }
+
+    @objc private func toggleESP32USBAction() {
+        coordinator.hardwareBridge.usbDirectEnabled.toggle()
+        if coordinator.hardwareBridge.usbDirectEnabled {
+            coordinator.syncHardwareBridge(force: true)
+        }
+    }
+
+    @objc private func syncESP32NowAction() {
+        coordinator.pokeCompanion()
+    }
+
+    @objc private func openESP32ConsoleAction() {
+        if let url = coordinator.hardwareBridge.consoleURL {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func selectDiscoveredESP32Action(_ sender: NSMenuItem) {
+        guard let dev = sender.representedObject as? ESP32DiscoveredDevice else { return }
+        promptESP32Pairing(
+            title: "绑定小电视：\(dev.name)",
+            subtitle: "请输入 \(dev.name)（\(dev.host)）屏幕底部显示的 4 位配对码。\n如屏幕未显示，轻按一下机身 BOOT 键即可亮出 15 秒。",
+            defaultHost: dev.host,
+            defaultCode: coordinator.hardwareBridge.boundDeviceID == dev.id ? coordinator.hardwareBridge.pairCode : "",
+            deviceID: dev.id,
+            deviceName: dev.name,
+            showHostField: false
+        )
+    }
+
+    @objc private func configureESP32PairingAction() {
+        let bridge = coordinator.hardwareBridge
+        promptESP32Pairing(
+            title: "绑定 ESP32 桌面副屏",
+            subtitle: "填写小电视的局域网 IP（如 10.60.9.209）和屏幕上的 4 位配对码。\n同 WiFi 下每台小电视只认配对码一致的主人电脑。",
+            defaultHost: bridge.customHost.isEmpty ? (bridge.effectiveHost ?? "") : bridge.customHost,
+            defaultCode: bridge.pairCode,
+            deviceID: bridge.boundDeviceID,
+            deviceName: bridge.boundDeviceName,
+            showHostField: true
+        )
+    }
+
+    @objc private func unbindESP32Action() {
+        coordinator.hardwareBridge.unbindDevice()
+    }
+
+    private func promptESP32Pairing(
+        title: String,
+        subtitle: String,
+        defaultHost: String,
+        defaultCode: String,
+        deviceID: String,
+        deviceName: String,
+        showHostField: Bool
+    ) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = subtitle
+        alert.addButton(withTitle: "绑定并同步")
+        alert.addButton(withTitle: "取消")
+
+        let containerHeight: CGFloat = showHostField ? 62 : 28
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: containerHeight))
+
+        var hostInput: NSTextField?
+        if showHostField {
+            let hf = NSTextField(frame: NSRect(x: 0, y: 34, width: 280, height: 24))
+            hf.placeholderString = "局域网 IP 或域名（例如 10.60.9.209）"
+            hf.stringValue = defaultHost
+            container.addSubview(hf)
+            hostInput = hf
+        }
+
+        let codeInput = NSTextField(frame: NSRect(x: 0, y: 2, width: 280, height: 24))
+        codeInput.placeholderString = "输入屏幕上的 4 位配对码（例如 4829）"
+        codeInput.stringValue = defaultCode
+        container.addSubview(codeInput)
+        alert.accessoryView = container
+
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            let code = codeInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let host = showHostField ? hostInput?.stringValue : defaultHost
+            coordinator.hardwareBridge.bindDevice(
+                id: deviceID,
+                name: deviceName.isEmpty ? (host ?? "ESP32") : deviceName,
+                host: host,
+                pairCode: code
+            )
+            coordinator.syncHardwareBridge(force: true)
         }
     }
 

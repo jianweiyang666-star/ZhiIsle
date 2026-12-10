@@ -5,3 +5,4 @@ build/
 *.xcworkspace
 .DS_Store
 *.log
+esp32/.pio/

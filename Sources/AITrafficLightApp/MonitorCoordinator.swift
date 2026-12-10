@@ -69,6 +69,7 @@ public final class MonitorCoordinator: ObservableObject {
     @Published public var previewMoodOverride: IslandMood? = nil {
         didSet {
             recordMoodTransitionIfNeeded()
+            syncHardwareBridge(force: true)
         }
     }
     @Published public var isIslandVisible: Bool = true
@@ -96,6 +97,7 @@ public final class MonitorCoordinator: ObservableObject {
     private let localUsageMonitor: LocalUsageMonitor
     private let remotePushNotifier: RemotePushNotifier
     private let hookManager: ClaudeHookManager
+    public let hardwareBridge: ESP32HardwareBridge
 
     private enum FrontmostTarget: Equatable {
         case antigravity
@@ -161,7 +163,8 @@ public final class MonitorCoordinator: ObservableObject {
         clineMonitor: ClineMonitor = ClineMonitor(),
         localUsageMonitor: LocalUsageMonitor = LocalUsageMonitor(),
         remotePushNotifier: RemotePushNotifier = RemotePushNotifier(),
-        hookManager: ClaudeHookManager = ClaudeHookManager()
+        hookManager: ClaudeHookManager = ClaudeHookManager(),
+        hardwareBridge: ESP32HardwareBridge? = nil
     ) {
         self.stateStore = stateStore
         self.antigravityMonitor = antigravityMonitor
@@ -176,6 +179,7 @@ public final class MonitorCoordinator: ObservableObject {
         self.localUsageMonitor = localUsageMonitor
         self.remotePushNotifier = remotePushNotifier
         self.hookManager = hookManager
+        self.hardwareBridge = hardwareBridge ?? ESP32HardwareBridge()
         self.isClaudeHookInstalled = hookManager.isInstalled()
 
         self.theme = .xiaozhi
@@ -475,6 +479,91 @@ public final class MonitorCoordinator: ObservableObject {
         }
         pokeCameoEndTask = cameoEnd
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.4, execute: cameoEnd)
+        syncHardwareBridge(force: true)
+    }
+
+    private static func shortHardwareAppName(_ app: AIApp) -> String {
+        switch app {
+        case .antigravity: return "Antigravity"
+        case .codex:       return "Codex"
+        case .claude:      return "Claude"
+        case .workBuddy:   return "WorkBuddy"
+        case .cursor:      return "Cursor"
+        case .qwenWork:    return "Qwen"
+        case .openCode:    return "OpenCode"
+        case .cline:       return "Cline"
+        }
+    }
+
+    private static func summarizeHardwareApps(for state: TaskLightState, tasks: [TaskItem]) -> String {
+        var order: [AIApp] = []
+        var counts: [AIApp: Int] = [:]
+        for task in tasks where task.state == state {
+            if counts[task.app] == nil {
+                order.append(task.app)
+            }
+            counts[task.app, default: 0] += 1
+        }
+        guard !order.isEmpty else { return "" }
+
+        let parts: [String] = order.map { app in
+            let name = shortHardwareAppName(app)
+            let cnt = counts[app] ?? 1
+            return cnt > 1 ? "\(name) x\(cnt)" : name
+        }
+        let joined = parts.joined(separator: ", ")
+        if joined.count <= 22 {
+            return joined
+        }
+        if parts.count >= 2 {
+            let first = parts[0]
+            let extra = parts.count - 1
+            let compact = "\(first) +\(extra)"
+            if compact.count <= 22 {
+                return compact
+            }
+        }
+        return String(joined.prefix(21)) + "."
+    }
+
+    public func syncHardwareBridge(force: Bool = false) {
+        let mood = activeMood
+        let currentTasks = effectiveTasks
+        let priorityTask = currentTasks.first { task in
+            switch mood {
+            case .attention: return task.state == .red
+            case .working: return task.state == .yellow
+            case .done: return task.state == .green
+            case .idle: return false
+            }
+        }
+        let appLabel = priorityTask.map { Self.shortHardwareAppName($0.app) } ?? ""
+        let snap = usageSnapshot
+        let totalTok = max(0, snap.todayTotalTokens)
+        let usageApps: [ESP32UsageAppItem] = snap.byApp.prefix(4).map { item in
+            let pct = totalTok > 0
+                ? max(1, min(100, Int(round(Double(item.todayTokens) / Double(totalTok) * 100.0))))
+                : 0
+            return ESP32UsageAppItem(id: item.app.rawValue, tokens: item.todayTokens, pct: pct)
+        }
+        let payload = ESP32HardwarePayload(
+            skin: "silverCoffee",
+            mood: mood.rawValue,
+            red: redCount,
+            yellow: yellowCount,
+            green: greenCount,
+            redApps: Self.summarizeHardwareApps(for: .red, tasks: currentTasks),
+            yellowApps: Self.summarizeHardwareApps(for: .yellow, tasks: currentTasks),
+            greenApps: Self.summarizeHardwareApps(for: .green, tasks: currentTasks),
+            activeApp: appLabel,
+            poke: pokeNonce,
+            todayTokens: totalTok,
+            todayCostCents: max(0, Int(round(snap.todayEstimatedCostUSD * 100.0))),
+            dailyBudget: max(0, dailyTokenBudget),
+            codex5hPct: snap.codexRateLimits?.primaryUsedPercent,
+            usageApps: usageApps
+        )
+        hardwareBridge.sync(payload: payload, force: force)
     }
 
     private func recordMoodTransitionIfNeeded() {
@@ -547,6 +636,7 @@ public final class MonitorCoordinator: ObservableObject {
             }
         }
         refreshNow()
+        hardwareBridge.start()
 
         pollTimer?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: pollQueue)
@@ -561,6 +651,7 @@ public final class MonitorCoordinator: ObservableObject {
     }
 
     public func stop() {
+        hardwareBridge.stop()
         pollTimer?.cancel()
         pollTimer = nil
         pokeClearTask?.cancel()
@@ -682,6 +773,7 @@ public final class MonitorCoordinator: ObservableObject {
                 }
                 self.lastUpdated = now
                 self.evaluateAutoRead(now: now)
+                self.syncHardwareBridge()
                 if self.pendingRefresh {
                     self.pendingRefresh = false
                     self.refreshNow()
