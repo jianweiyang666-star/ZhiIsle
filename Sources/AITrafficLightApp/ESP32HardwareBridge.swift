@@ -217,7 +217,7 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
             let trimmed = Self.normalizeHost(customHost)
             UserDefaults.standard.set(trimmed, forKey: Self.customHostDefaultsKey)
             pairRejected = false
-            if isEnabled {
+            if isEnabled && !isUpdatingBinding {
                 pushCurrentIfAvailable(force: true)
             }
         }
@@ -241,7 +241,7 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
             let cleaned = Self.normalizePairCode(pairCode)
             UserDefaults.standard.set(cleaned, forKey: Self.pairCodeDefaultsKey)
             pairRejected = false
-            if isEnabled {
+            if isEnabled && !isUpdatingBinding {
                 pushCurrentIfAvailable(force: true)
             }
         }
@@ -277,6 +277,7 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
     private var inFlight = false
     private var pendingForcePush = false
     private var pendingTakeover = false
+    private var isUpdatingBinding = false
     private let localMacName: String
 
     public override init() {
@@ -395,6 +396,7 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
         let cleanHost = host.map { Self.normalizeHost($0) } ?? ""
         let cleanCode = Self.normalizePairCode(code)
 
+        isUpdatingBinding = true
         boundDeviceID = cleanID
         boundDeviceName = cleanName
         customHost = cleanHost
@@ -402,6 +404,7 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
         pairRejected = false
         standbyOwnerName = nil
         pendingTakeover = true
+        isUpdatingBinding = false
 
         let keyID = cleanID.isEmpty ? cleanHost.uppercased() : cleanID
         if !keyID.isEmpty && !cleanCode.isEmpty {
@@ -747,12 +750,16 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
                            !parsedOwner.isEmpty {
                             owner = parsedOwner
                         }
-                        self.isConnected = false
-                        self.isUSBConnected = false
-                        self.pendingTakeover = false
-                        self.standbyOwnerName = owner
-                        self.lastError = "已让权给 \(owner)"
-                        self.lastSentAt = Date()
+                        if !shouldTakeover && self.pendingTakeover {
+                            self.pendingForcePush = true
+                        } else {
+                            self.isConnected = false
+                            self.isUSBConnected = false
+                            self.pendingTakeover = false
+                            self.standbyOwnerName = owner
+                            self.lastError = "已让权给 \(owner)"
+                            self.lastSentAt = Date()
+                        }
                     } else if let http = response as? HTTPURLResponse, (http.statusCode == 401 || http.statusCode == 403) {
                         self.isConnected = false
                         self.pairRejected = true
@@ -770,10 +777,11 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
                     }
 
                     let latestTarget = "\(self.effectiveHost ?? "usb")|\(Self.normalizePairCode(self.pairCode))"
-                    let needsFollowUp = self.pendingForcePush ||
+                    let needsFollowUp = self.pendingForcePush || self.pendingTakeover ||
                         (self.lastPayload != nil && (self.lastPayload != sent || latestTarget != sentTarget))
                     self.pendingForcePush = false
-                    if needsFollowUp, let latest = self.lastPayload, self.isEnabled, !self.pairRejected, self.standbyOwnerName == nil {
+                    if needsFollowUp, let latest = self.lastPayload, self.isEnabled, !self.pairRejected,
+                       (self.standbyOwnerName == nil || self.pendingTakeover) {
                         self.sendPayload(latest, force: false)
                     }
                 }
