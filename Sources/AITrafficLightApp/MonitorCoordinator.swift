@@ -540,11 +540,32 @@ public final class MonitorCoordinator: ObservableObject {
         let appLabel = priorityTask.map { Self.shortHardwareAppName($0.app) } ?? ""
         let snap = usageSnapshot
         let totalTok = max(0, snap.todayTotalTokens)
-        let usageApps: [ESP32UsageAppItem] = snap.byApp.prefix(4).map { item in
+        let usageApps: [ESP32UsageAppItem] = snap.byApp.prefix(5).map { item in
             let pct = totalTok > 0
                 ? max(1, min(100, Int(round(Double(item.todayTokens) / Double(totalTok) * 100.0))))
                 : 0
-            return ESP32UsageAppItem(id: item.app.rawValue, tokens: item.todayTokens, pct: pct)
+            return ESP32UsageAppItem(
+                id: item.app.rawValue,
+                label: item.app.shortTag,
+                tokens: item.todayTokens,
+                pct: pct,
+                costUSD: item.todayCostUSD
+            )
+        }
+        let sortedTasks = currentTasks.sorted { lhs, rhs in
+            if lhs.state.priority != rhs.state.priority {
+                return lhs.state.priority < rhs.state.priority
+            }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+        let topTasks: [ESP32TaskSummaryItem] = sortedTasks.prefix(3).map { task in
+            let ctxPct = snap.contextByTaskKey[task.uniqueKey]?.percent ?? 0
+            return ESP32TaskSummaryItem(
+                app: task.app.shortTag,
+                state: task.state.rawValue,
+                title: task.title,
+                contextPercent: ctxPct
+            )
         }
         let payload = ESP32HardwarePayload(
             skin: "silverCoffee",
@@ -558,10 +579,14 @@ public final class MonitorCoordinator: ObservableObject {
             activeApp: appLabel,
             poke: pokeNonce,
             todayTokens: totalTok,
+            todayInputTokens: max(0, snap.todayInputTokens),
+            todayOutputTokens: max(0, snap.todayOutputTokens),
+            todayCacheTokens: max(0, snap.todayCacheTokens),
             todayCostCents: max(0, Int(round(snap.todayEstimatedCostUSD * 100.0))),
             dailyBudget: max(0, dailyTokenBudget),
             codex5hPct: snap.codexRateLimits?.primaryUsedPercent,
-            usageApps: usageApps
+            usageApps: usageApps,
+            topTasks: topTasks
         )
         hardwareBridge.sync(payload: payload, force: force)
     }

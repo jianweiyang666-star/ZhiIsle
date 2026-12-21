@@ -59,11 +59,23 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>智屿需要访问局域网以自动发现并实时同步状态到 ESP32 桌面副屏（ainotch.local）。</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_ainotch._tcp</string>
+    </array>
 </dict>
 </plist>
 PLIST
 
 echo "Signing app bundle (ad-hoc)..."
+xattr -cr "$APP_DIR"
 codesign --force --deep --sign - "$APP_DIR"
 
 echo "Done: $APP_DIR"
