@@ -21,9 +21,55 @@ public struct ClaudeHookEvent: Codable, Equatable, Sendable {
 }
 
 public final class ClaudeMonitor: @unchecked Sendable {
+    private struct SessionParseCacheKey: Hashable {
+        let path: String
+        let mtime: TimeInterval
+        let size: UInt64
+    }
+
+    private enum SessionLifecycleFacts {
+        case needsInput(reason: String, stamp: TimeInterval)
+        case completed(stamp: TimeInterval)
+        case runningTool(fileMtime: TimeInterval, stamp: TimeInterval)
+        case runningReply(fileMtime: TimeInterval, stamp: TimeInterval)
+        case idle(stamp: TimeInterval)
+
+        func resolve(now: Date) -> (status: RawConversationStatus, subtitle: String) {
+            switch self {
+            case .needsInput(let reason, let stamp):
+                return (.needsInput(reason: reason, stamp: stamp), reason)
+            case .completed(let stamp):
+                return (.completed(stamp: stamp), "已完成，待查看")
+            case .runningTool(let fileMtime, let stamp):
+                if now.timeIntervalSince1970 - fileMtime <= 600 {
+                    return (.running, "正在执行工具")
+                }
+                return (.idle(stamp: stamp), "")
+            case .runningReply(let fileMtime, let stamp):
+                if now.timeIntervalSince1970 - fileMtime <= 600 {
+                    return (.running, "正在生成回复")
+                }
+                return (.idle(stamp: stamp), "")
+            case .idle(let stamp):
+                return (.idle(stamp: stamp), "")
+            }
+        }
+    }
+
+    private struct CachedSessionEntry {
+        let facts: SessionLifecycleFacts
+        let title: String?
+        let effectiveMtime: TimeInterval
+        var lastAccessTick: UInt64
+    }
+
     public let claudeDirectory: URL
     public let hookEventsURL: URL
     private let tailReader: TailFileReader
+    private let cacheLock = NSLock()
+    private var sessionCache: [SessionParseCacheKey: CachedSessionEntry] = [:]
+    private var sessionCacheTick: UInt64 = 0
+    private let maxSessionCacheEntries = 64
 
     public init(
         claudeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude", isDirectory: true),
@@ -47,20 +93,13 @@ public final class ClaudeMonitor: @unchecked Sendable {
             let sessionId = file.url.deletingPathExtension().lastPathComponent
             guard seenIds.insert(sessionId).inserted else { continue }
 
-            let (lines, mtime) = tailReader.readTailLines(atPath: file.url.path)
-            let effectiveMtime = mtime ?? file.mtime
-            let parsed = Self.parseSessionTail(lines: lines, fileMtime: effectiveMtime, now: now)
-
             let fallbackProject = Self.prettyProjectName(folderName: file.projectFolderName)
-            var title = parsed.title
-            if title == nil {
-                let headLines = tailReader.readHeadLines(atPath: file.url.path)
-                title = Self.extractTitleFromLines(headLines)
-            }
-            let displayTitle = DateParsing.cleanTitle(title, fallback: fallbackProject ?? "Claude Code 对话")
+            let cached = parseSessionCached(file: file, now: now)
+            let effectiveMtime = cached.effectiveMtime
+            let displayTitle = DateParsing.cleanTitle(cached.title, fallback: fallbackProject ?? "Claude Code 对话")
 
-            var finalStatus = parsed.status
-            var finalSubtitle = parsed.subtitle
+            var finalStatus = cached.status
+            var finalSubtitle = cached.subtitle
             var finalUpdatedAt = Date(timeIntervalSince1970: effectiveMtime)
 
             if let hook = hookMap[sessionId], hook.ts >= effectiveMtime - 2.0 {
@@ -103,6 +142,50 @@ public final class ClaudeMonitor: @unchecked Sendable {
         let url: URL
         let projectFolderName: String
         let mtime: TimeInterval
+        let size: UInt64
+    }
+
+    private func parseSessionCached(
+        file: SessionFileEntry,
+        now: Date
+    ) -> (status: RawConversationStatus, subtitle: String, title: String?, effectiveMtime: TimeInterval) {
+        let key = SessionParseCacheKey(path: file.url.path, mtime: file.mtime, size: file.size)
+        cacheLock.lock()
+        if var cached = sessionCache[key] {
+            sessionCacheTick &+= 1
+            cached.lastAccessTick = sessionCacheTick
+            sessionCache[key] = cached
+            cacheLock.unlock()
+            let resolved = cached.facts.resolve(now: now)
+            return (resolved.status, resolved.subtitle, cached.title, cached.effectiveMtime)
+        }
+        cacheLock.unlock()
+
+        let (lines, mtime) = tailReader.readTailLines(atPath: file.url.path)
+        let effectiveMtime = mtime ?? file.mtime
+        let extracted = Self.extractSessionFacts(lines: lines, fileMtime: effectiveMtime)
+        var title = extracted.title
+        if title == nil {
+            let headLines = tailReader.readHeadLines(atPath: file.url.path)
+            title = Self.extractTitleFromLines(headLines)
+        }
+
+        cacheLock.lock()
+        sessionCacheTick &+= 1
+        if sessionCache.count >= maxSessionCacheEntries, sessionCache[key] == nil,
+           let victim = sessionCache.min(by: { $0.value.lastAccessTick < $1.value.lastAccessTick }) {
+            sessionCache.removeValue(forKey: victim.key)
+        }
+        sessionCache[key] = CachedSessionEntry(
+            facts: extracted.facts,
+            title: title,
+            effectiveMtime: effectiveMtime,
+            lastAccessTick: sessionCacheTick
+        )
+        cacheLock.unlock()
+
+        let resolved = extracted.facts.resolve(now: now)
+        return (resolved.status, resolved.subtitle, title, effectiveMtime)
     }
 
     private func findRecentSessionFiles(limit: Int) -> [SessionFileEntry] {
@@ -119,18 +202,20 @@ public final class ClaudeMonitor: @unchecked Sendable {
         for folder in projectFolders {
             guard let items = try? FileManager.default.contentsOfDirectory(
                 at: folder,
-                includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+                includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey],
                 options: [.skipsHiddenFiles]
             ) else { continue }
 
             for item in items where item.pathExtension == "jsonl" {
-                let values = try? item.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+                let values = try? item.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey])
                 guard values?.isRegularFile == true else { continue }
                 let mtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
+                let size = UInt64(max(0, values?.fileSize ?? 0))
                 entries.append(SessionFileEntry(
                     url: item,
                     projectFolderName: folder.lastPathComponent,
-                    mtime: mtime
+                    mtime: mtime,
+                    size: size
                 ))
             }
         }
@@ -217,6 +302,15 @@ public final class ClaudeMonitor: @unchecked Sendable {
         fileMtime: TimeInterval,
         now: Date = Date()
     ) -> (status: RawConversationStatus, subtitle: String, title: String?) {
+        let extracted = extractSessionFacts(lines: lines, fileMtime: fileMtime)
+        let resolved = extracted.facts.resolve(now: now)
+        return (resolved.status, resolved.subtitle, extracted.title)
+    }
+
+    private static func extractSessionFacts(
+        lines: [String],
+        fileMtime: TimeInterval
+    ) -> (facts: SessionLifecycleFacts, title: String?) {
         var title: String? = extractTitleFromLines(lines)
         var lastMeaningfulType: String?
         var lastSubtype: String?
@@ -265,30 +359,25 @@ public final class ClaudeMonitor: @unchecked Sendable {
         if lastMeaningfulType == "assistant" {
             if lastToolNames.contains(where: { $0 == "AskUserQuestion" || $0 == "ExitPlanMode" }) {
                 let reason = lastToolNames.contains("ExitPlanMode") ? "等待你审批计划" : "等待你选择/回答"
-                return (.needsInput(reason: reason, stamp: lastTs), reason, title)
+                return (.needsInput(reason: reason, stamp: lastTs), title)
             }
             if lastStopReason == "end_turn" || lastStopReason == "stop_sequence" {
-                return (.completed(stamp: lastTs), "已完成，待查看", title)
+                return (.completed(stamp: lastTs), title)
             }
             if lastStopReason == "tool_use" || lastStopReason == nil {
-                if now.timeIntervalSince1970 - fileMtime <= 600 {
-                    return (.running, "正在执行工具", title)
-                }
-                return (.idle(stamp: lastTs), "", title)
+                return (.runningTool(fileMtime: fileMtime, stamp: lastTs), title)
             }
         }
 
         if lastMeaningfulType == "system" && lastSubtype == "stop_hook_summary" {
-            return (.completed(stamp: lastTs), "已完成，待查看", title)
+            return (.completed(stamp: lastTs), title)
         }
 
         if lastMeaningfulType == "user" {
-            if now.timeIntervalSince1970 - fileMtime <= 600 {
-                return (.running, "正在生成回复", title)
-            }
+            return (.runningReply(fileMtime: fileMtime, stamp: lastTs), title)
         }
 
-        return (.idle(stamp: lastTs), "", title)
+        return (.idle(stamp: lastTs), title)
     }
 
     public static func extractTitleFromLines(_ lines: [String]) -> String? {

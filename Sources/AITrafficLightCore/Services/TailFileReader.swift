@@ -63,7 +63,7 @@ public final class TailFileReader: @unchecked Sendable {
             if size <= cappedWindow || cappedWindow >= maxBytes || markers.isEmpty {
                 return result
             }
-            let matched = result.lines.contains { line in
+            let matched = result.lines.reversed().contains { line in
                 markers.contains { marker in line.contains(marker) }
             }
             if matched {
