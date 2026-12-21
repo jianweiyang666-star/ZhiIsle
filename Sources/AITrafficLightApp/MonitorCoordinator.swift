@@ -700,21 +700,22 @@ public final class MonitorCoordinator: ObservableObject {
         lastPowerPollAt = Date()
     }
 
-    /// Smart adaptive VSync interval:
-    /// - Idle (when not in active click-summon cameo): calm 30 FPS (0.033s) for low GPU draw & battery savings
-    /// - 60Hz MacBook Air: 1:1 native 60 FPS when active
-    /// - 120Hz MacBook Pro (AC): 120 FPS active / click cameo
-    /// - Battery / Low Power Mode: rock-solid 60 FPS lock (2:1 VSync on 120Hz, 0 judder)
-    /// - 240Hz/360Hz external displays: smoothly capped at 120 FPS (2:1 / 3:1 VSync)
-    public func animationTimelineInterval(for mood: IslandMood) -> TimeInterval? {
+    /// Smart adaptive VSync interval tuned for silky visuals AND ultra-low idle/active CPU:
+    /// - Idle (when not in active click-summon cameo): calm 20 FPS (0.050s)
+    /// - Compact 22pt notch capsule (active): crisp 30 FPS (0.033s) — 4x less GPU/CPU than 120Hz with zero judder
+    /// - Expanded hero / click cameo: smooth 60 FPS (0.0165s) across 60Hz/120Hz/240Hz displays
+    public func animationTimelineInterval(for mood: IslandMood, isCompact: Bool = false) -> TimeInterval? {
         let maxHz = max(60, displayMaxRefreshRate)
         if mood == .idle && !isPokeCameoActive {
+            return 0.050
+        }
+        if isCompact && !isPokeCameoActive {
             return 0.033
         }
         if isPowerSavingDisplay {
-            return maxHz <= 65 ? nil : 0.0155
+            return maxHz <= 65 ? 0.033 : 0.025
         }
-        return maxHz > 170 ? 0.0078 : nil
+        return maxHz <= 65 ? nil : 0.0165
     }
 
     public func start() {
@@ -1126,6 +1127,11 @@ public final class MonitorCoordinator: ObservableObject {
             greenFirstSeenAt.removeValue(forKey: key)
         }
         tasks.removeAll { keysToClear.contains($0.uniqueKey) }
+        recordMoodTransitionIfNeeded()
+        syncHardwareBridge()
+        if previewMoodOverride == nil {
+            remotePushNotifier.syncLiveIsland(tasks: tasks, config: pushConfig, now: now)
+        }
         let store = stateStore
         let batch = toMarkRead
         pollQueue.async {

@@ -413,7 +413,7 @@ struct CompanionRendererView: View {
     }
 
     private func canvasView(time: Double, pokeAge: Double, moodCameoAge: Double, doneAge: Double) -> some View {
-        Canvas(opaque: false, rendersAsynchronously: false) { ctx, canvasSize in
+        Canvas(opaque: false, rendersAsynchronously: staticTime == nil) { ctx, canvasSize in
             let s = min(canvasSize.width, canvasSize.height)
             let w = canvasSize.width
             let u = s / 36.0

@@ -42,18 +42,30 @@ enum IslandMetrics {
     }
 
     @MainActor
+    static func minPopoverHeight(for coordinator: MonitorCoordinator) -> CGFloat {
+        if coordinator.isPushSettingsOpen {
+            return 318
+        }
+        if coordinator.isUsagePopoverOpen {
+            return max(226, 154 + CGFloat(min(6, max(1, coordinator.usageSnapshot.byApp.count))) * 19)
+        }
+        if coordinator.isMoreMenuOpen {
+            let floatingBonus: CGFloat = coordinator.dockMode == .floating ? 27 : 0
+            let axBonus: CGFloat = coordinator.isAccessibilityTrusted ? 0 : 27
+            return 221 + floatingBonus + axBonus
+        }
+        if coordinator.isPlatformPickerOpen {
+            return 196
+        }
+        return 0
+    }
+
+    @MainActor
     static func expandedIslandSize(for coordinator: MonitorCoordinator) -> CGSize {
         let width = coordinator.isFusedToTop ? expandedFusedWidth : expandedFloatingWidth
         let notchClearance: CGFloat = coordinator.isNotchActive ? max(28, coordinator.notchHeight - 2) : 26
         let baseListHeight = expandedListHeight(for: coordinator.filteredTasks.count)
-        let minPopoverHeight: CGFloat = coordinator.isPushSettingsOpen
-            ? 272
-            : (coordinator.isUsagePopoverOpen
-                ? max(226, 154 + CGFloat(min(6, max(1, coordinator.usageSnapshot.byApp.count))) * 19)
-                : (coordinator.isMoreMenuOpen
-                    ? 226
-                    : (coordinator.isPlatformPickerOpen ? 196 : 0)))
-        let listHeight = max(baseListHeight, minPopoverHeight)
+        let listHeight = max(baseListHeight, minPopoverHeight(for: coordinator))
         // Minimalist chrome: hero (50 + top 8/6 + bottom 12) + hairline (0.5) + bottom cushion (8)
         let baseChrome: CGFloat = coordinator.isNotchActive ? 80 : 78
         let errorBannerHeight: CGFloat = (coordinator.claudeHookErrorMessage?.isEmpty == false) ? 32 : 0
@@ -65,7 +77,7 @@ enum IslandMetrics {
     static func maxStageHeight(for coordinator: MonitorCoordinator) -> CGFloat {
         let notchClearance: CGFloat = coordinator.isNotchActive ? max(38, coordinator.notchHeight) : 28
         let baseChrome: CGFloat = 92
-        let maxListOrPopover: CGFloat = 278
+        let maxListOrPopover: CGFloat = 330
         let errorBannerHeight: CGFloat = 36
         let topPad: CGFloat = coordinator.isFusedToTop ? 0 : 8
         return notchClearance + baseChrome + maxListOrPopover + errorBannerHeight + expandedBottomPad + topPad + 10
@@ -167,7 +179,7 @@ struct DynamicIslandView: View {
 
                                 moreMenuPopover
                                     .padding(.trailing, coordinator.isFusedToTop ? (IslandMetrics.topEarExpanded + 14) : 16)
-                                    .padding(.top, coordinator.isNotchActive ? (max(28, coordinator.notchHeight - 2) + 46) : 52)
+                                    .padding(.top, coordinator.isNotchActive ? (max(28, coordinator.notchHeight - 2) + 46) : 72)
                                     .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -260,6 +272,10 @@ struct DynamicIslandView: View {
                 coordinator.isUsagePopoverOpen = false
                 coordinator.isPushSettingsOpen = false
             }
+        }
+        .onAppear {
+            draftDisabledApps = coordinator.disabledApps
+            draftPushConfig = coordinator.pushConfig
         }
         .onChange(of: coordinator.isPushSettingsOpen) { _, open in
             if open {
@@ -380,7 +396,7 @@ struct DynamicIslandView: View {
                         sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
                         sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
                         isPaused: !coordinator.isIslandVisible,
-                        timelineInterval: coordinator.animationTimelineInterval(for: mood),
+                        timelineInterval: coordinator.animationTimelineInterval(for: mood, isCompact: true),
                         useCustomTimelineInterval: true,
                         staticTime: staticTime,
                         forceEasterEgg: forceEasterEgg
@@ -459,7 +475,7 @@ struct DynamicIslandView: View {
                         sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
                         sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
                         isPaused: !coordinator.isIslandVisible,
-                        timelineInterval: coordinator.animationTimelineInterval(for: mood),
+                        timelineInterval: coordinator.animationTimelineInterval(for: mood, isCompact: true),
                         useCustomTimelineInterval: true,
                         staticTime: staticTime,
                         forceEasterEgg: forceEasterEgg
@@ -706,7 +722,7 @@ struct DynamicIslandView: View {
                         sharedLastMoodCameoTime: coordinator.lastMoodCameoTimestamp,
                         sharedLastDoneEnteredTime: coordinator.lastDoneEnteredTimestamp,
                         isPaused: !coordinator.isIslandVisible,
-                        timelineInterval: coordinator.animationTimelineInterval(for: mood),
+                        timelineInterval: coordinator.animationTimelineInterval(for: mood, isCompact: false),
                         useCustomTimelineInterval: true,
                         staticTime: staticTime,
                         forceEasterEgg: forceEasterEgg
@@ -1230,14 +1246,7 @@ struct DynamicIslandView: View {
     private func taskListArea(sideInset: CGFloat) -> some View {
         let items = coordinator.filteredTasks
         let baseHeight = IslandMetrics.expandedListHeight(for: items.count)
-        let minPopoverHeight: CGFloat = coordinator.isPushSettingsOpen
-            ? 272
-            : (coordinator.isUsagePopoverOpen
-                ? max(226, 154 + CGFloat(min(6, max(1, coordinator.usageSnapshot.byApp.count))) * 19)
-                : (coordinator.isMoreMenuOpen
-                    ? 226
-                    : (coordinator.isPlatformPickerOpen ? 196 : 0)))
-        let viewportHeight = max(baseHeight, minPopoverHeight)
+        let viewportHeight = max(baseHeight, IslandMetrics.minPopoverHeight(for: coordinator))
         let isScrollable = items.count >= 3
 
         if items.isEmpty {
@@ -2211,7 +2220,7 @@ struct DynamicIslandView: View {
 
     private var emptyStateText: String {
         if coordinator.enabledApps.isEmpty {
-            return "当前未勾选任何 Agent 平台，请点击「平台」重新勾选"
+            return "当前未勾选任何 Agent 平台，请点右上角「··· → 监控平台」重新勾选"
         }
         switch coordinator.selectedFilter {
         case .all: return "当前没有进行中或未读的对话"
@@ -2341,9 +2350,11 @@ private struct UpstreamLightPillButton: View {
             ZStack {
                 if isActive {
                     Circle()
-                        .fill(color.opacity(isAnimating ? 0.34 : 0.14))
+                        .fill(color)
                         .frame(width: glowSize, height: glowSize)
-                        .blur(radius: isAnimating ? 2.4 : 1.2)
+                        .blur(radius: 2.0)
+                        .opacity(isAnimating ? 0.36 : 0.14)
+                        .scaleEffect(isAnimating ? 1.06 : 0.94)
                 }
 
                 Circle()

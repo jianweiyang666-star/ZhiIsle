@@ -685,6 +685,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.syncPerimeterOverlay(display: true)
             }
             .store(in: &cancellables)
+
+        coordinator.$isAccessibilityTrusted
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.coordinator.isDrawerOpen, self.coordinator.isMoreMenuOpen else { return }
+                self.applyPanelLayout(immediate: false)
+            }
+            .store(in: &cancellables)
     }
 
     private func observeScreenChanges() {
