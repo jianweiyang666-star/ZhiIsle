@@ -7,6 +7,7 @@ public struct ClaudeHookEvent: Codable, Equatable, Sendable {
     public let cwd: String?
     public let notificationType: String?
     public let toolName: String?
+    public let toolSummary: String?
 
     enum CodingKeys: String, CodingKey {
         case ts
@@ -15,6 +16,7 @@ public struct ClaudeHookEvent: Codable, Equatable, Sendable {
         case cwd
         case notificationType = "notification_type"
         case toolName = "tool_name"
+        case toolSummary = "tool_summary"
     }
 }
 
@@ -172,8 +174,17 @@ public final class ClaudeMonitor: @unchecked Sendable {
         let age = now.timeIntervalSince1970 - hook.ts
         switch hook.event {
         case "PermissionRequest":
-            let tool = hook.toolName.flatMap { $0.isEmpty ? nil : " (\($0))" } ?? ""
-            let reason = "等待权限审批\(tool)"
+            let tool = hook.toolName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let summary = hook.toolSummary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let detail: String
+            if !tool.isEmpty && !summary.isEmpty {
+                detail = " (\(tool): \(summary))"
+            } else if !tool.isEmpty {
+                detail = " (\(tool))"
+            } else {
+                detail = ""
+            }
+            let reason = "等待权限审批\(detail)"
             return (.needsInput(reason: reason, stamp: hook.ts), reason)
         case "Notification":
             let nType = hook.notificationType ?? ""

@@ -199,6 +199,79 @@ public final class MonitorCoordinator: ObservableObject {
            let decoded = try? JSONDecoder().decode(RemotePushConfig.self, from: data) {
             self.pushConfig = decoded
         }
+
+        self.hookManager.ensureReporterScriptUpToDate()
+        self.hardwareBridge.onBoardAction = { [weak self] action in
+            self?.handleESP32BoardAction(action)
+        }
+    }
+
+    private func resolveTaskForBoardAction(_ action: ESP32BoardAction, preferRed: Bool) -> TaskItem? {
+        let all = effectiveTasks
+        if !action.taskKey.isEmpty, let exact = all.first(where: { $0.uniqueKey == action.taskKey }) {
+            return exact
+        }
+        if !action.taskTitle.isEmpty,
+           let byTitle = all.first(where: { $0.title == action.taskTitle || $0.title.hasPrefix(action.taskTitle) }) {
+            return byTitle
+        }
+        if preferRed, let firstRed = all.first(where: { $0.state == .red }) {
+            return firstRed
+        }
+        if !action.taskApp.isEmpty {
+            let lower = action.taskApp.lowercased()
+            if let byApp = all.first(where: {
+                $0.app.shortTag.lowercased() == lower || $0.app.displayName.lowercased().contains(lower)
+            }) {
+                return byApp
+            }
+        }
+        return all.first
+    }
+
+    public func handleESP32BoardAction(_ action: ESP32BoardAction) {
+        switch action.kind {
+        case "approveTask":
+            let target = resolveTaskForBoardAction(action, preferRed: true)
+            TaskRemoteActionExecutor.execute(
+                decision: .approve,
+                task: target,
+                fallbackAppName: action.taskApp,
+                fallbackTaskKey: action.taskKey
+            ) { [weak self] _ in
+                self?.refreshNow()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                    self?.refreshNow()
+                }
+            }
+        case "denyTask":
+            let target = resolveTaskForBoardAction(action, preferRed: true)
+            TaskRemoteActionExecutor.execute(
+                decision: .deny,
+                task: target,
+                fallbackAppName: action.taskApp,
+                fallbackTaskKey: action.taskKey
+            ) { [weak self] _ in
+                self?.refreshNow()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                    self?.refreshNow()
+                }
+            }
+        case "jumpTask":
+            let target = resolveTaskForBoardAction(action, preferRed: false)
+            TaskRemoteActionExecutor.execute(
+                decision: .jump,
+                task: target,
+                fallbackAppName: action.taskApp,
+                fallbackTaskKey: action.taskKey
+            )
+        case "markAllGreenRead":
+            markAllGreenRead()
+        case "refresh":
+            refreshNow()
+        default:
+            break
+        }
     }
 
     public func updatePushConfig(_ next: RemotePushConfig) {
@@ -561,10 +634,13 @@ public final class MonitorCoordinator: ObservableObject {
         let topTasks: [ESP32TaskSummaryItem] = sortedTasks.prefix(3).map { task in
             let ctxPct = snap.contextByTaskKey[task.uniqueKey]?.percent ?? 0
             return ESP32TaskSummaryItem(
+                key: task.uniqueKey,
                 app: task.app.shortTag,
                 state: task.state.rawValue,
                 title: task.title,
-                contextPercent: ctxPct
+                subtitle: task.subtitle,
+                contextPercent: ctxPct,
+                canApprove: task.state == .red
             )
         }
         let payload = ESP32HardwarePayload(

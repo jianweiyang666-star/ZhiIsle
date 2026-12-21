@@ -19,17 +19,40 @@ public struct ESP32UsageAppItem: Equatable, Sendable {
 }
 
 public struct ESP32TaskSummaryItem: Equatable, Sendable {
+    public let key: String
     public let app: String
     public let state: String    // "red", "yellow", "green"
     public let title: String
+    public let subtitle: String
     public let contextPercent: Int
+    public let canApprove: Bool
 
-    public init(app: String, state: String, title: String, contextPercent: Int = 0) {
+    public init(
+        key: String = "",
+        app: String,
+        state: String,
+        title: String,
+        subtitle: String = "",
+        contextPercent: Int = 0,
+        canApprove: Bool = false
+    ) {
+        self.key = key
         self.app = app
         self.state = state
         self.title = title
+        self.subtitle = subtitle
         self.contextPercent = contextPercent
+        self.canApprove = canApprove
     }
+}
+
+public struct ESP32BoardAction: Equatable, Sendable {
+    public let kind: String
+    public let actionId: Int
+    public let taskKey: String
+    public let taskApp: String
+    public let taskTitle: String
+    public let skin: String
 }
 
 public struct ESP32SavedDevice: Codable, Equatable, Identifiable, Sendable {
@@ -264,11 +287,17 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
     private static let pairCodeDefaultsKey = "ZhiIsle.ESP32Bridge.PairCode"
     private static let savedDevicesDefaultsKey = "ZhiIsle.ESP32Bridge.SavedDevices"
 
+    public var onBoardAction: (@MainActor (ESP32BoardAction) -> Void)?
+
     private let browser = NetServiceBrowser()
     private var resolvingServices: [NetService] = []
     private let session: URLSession
     private let serialQueue = DispatchQueue(label: "com.xiaozhi.notchisland.esp32.serial", qos: .utility)
     private var heartbeatTimer: Timer?
+    private var actionPollTimer: Timer?
+    private var actionPollInterval: TimeInterval = 0
+    private var actionPollInFlight = false
+    private var lastHandledActionId: Int = 0
     private var lastPayload: ESP32HardwarePayload?
     private var lastSentPayload: ESP32HardwarePayload?
     private var lastSentTarget: String = ""
@@ -529,17 +558,22 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
         guard isEnabled else { return }
         startDiscovery()
         startHeartbeat()
+        refreshActionPollCadence()
     }
 
     public func stop() {
         stopDiscovery()
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil
+        actionPollTimer?.invalidate()
+        actionPollTimer = nil
+        actionPollInterval = 0
     }
 
     public func sync(payload: ESP32HardwarePayload, force: Bool = false) {
         lastPayload = payload
         guard isEnabled else { return }
+        refreshActionPollCadence()
         if standbyOwnerName != nil && !pendingTakeover && !force {
             return
         }
@@ -640,13 +674,105 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
         }
     }
 
+    private func refreshActionPollCadence() {
+        guard isEnabled, standbyOwnerName == nil else {
+            actionPollTimer?.invalidate()
+            actionPollTimer = nil
+            actionPollInterval = 0
+            return
+        }
+        let hasRed = (lastPayload?.red ?? 0) > 0
+        let desired: TimeInterval = hasRed ? 0.38 : 1.5
+        if actionPollTimer != nil && abs(actionPollInterval - desired) < 0.05 {
+            return
+        }
+        actionPollTimer?.invalidate()
+        actionPollInterval = desired
+        actionPollTimer = Timer.scheduledTimer(withTimeInterval: desired, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.pollPendingBoardAction()
+            }
+        }
+    }
+
+    private func pollPendingBoardAction() {
+        guard isEnabled,
+              isConnected,
+              standbyOwnerName == nil,
+              !pairRejected,
+              !actionPollInFlight,
+              let host = effectiveHost,
+              let url = URL(string: "http://\(host)/api/action") else {
+            return
+        }
+        let cleanPin = Self.normalizePairCode(pairCode)
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 1.6
+        if !cleanPin.isEmpty {
+            req.setValue(cleanPin, forHTTPHeaderField: "X-AINotch-Pair")
+            req.setValue(cleanPin, forHTTPHeaderField: "X-Pair-Code")
+        }
+        req.setValue(localMacName, forHTTPHeaderField: "X-Host")
+
+        actionPollInFlight = true
+        session.dataTask(with: req) { [weak self] data, response, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.actionPollInFlight = false
+                guard let http = response as? HTTPURLResponse else { return }
+                if http.statusCode == 409 {
+                    if let data,
+                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let owner = obj["owner"] as? String, !owner.isEmpty {
+                        self.standbyOwnerName = owner
+                        self.isConnected = false
+                        self.lastError = "已让权给 \(owner)"
+                        self.refreshActionPollCadence()
+                    }
+                    return
+                }
+                if (200..<300).contains(http.statusCode), let data {
+                    self.consumeBoardActionIfPresent(from: data)
+                }
+            }
+        }.resume()
+    }
+
+    private func consumeBoardActionIfPresent(from data: Data) {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawKind = obj["pendingAction"] as? String,
+              !rawKind.isEmpty else {
+            return
+        }
+        let actionId = obj["actionId"] as? Int ?? 0
+        if actionId > 0 && actionId == lastHandledActionId {
+            return
+        }
+        if actionId > 0 {
+            lastHandledActionId = actionId
+        }
+        let action = ESP32BoardAction(
+            kind: rawKind,
+            actionId: actionId,
+            taskKey: (obj["taskKey"] as? String) ?? "",
+            taskApp: (obj["taskApp"] as? String) ?? "",
+            taskTitle: (obj["taskTitle"] as? String) ?? "",
+            skin: (obj["pendingSkin"] as? String) ?? ""
+        )
+        onBoardAction?(action)
+    }
+
     private func buildPayloadJSON(_ payload: ESP32HardwarePayload, outboundPoke: Int, pairCode: String?, takeover: Bool = false) -> [String: Any] {
         let tasksArr: [[String: Any]] = payload.topTasks.prefix(3).map { task in
             [
+                "key": task.key,
                 "app": task.app,
                 "state": task.state,
-                "title": String(task.title.prefix(42)),
-                "ctx": task.contextPercent
+                "title": String(task.title.prefix(52)),
+                "subtitle": String(task.subtitle.prefix(56)),
+                "ctx": task.contextPercent,
+                "canApprove": task.canApprove
             ]
         }
         var jsonObj: [String: Any] = [
@@ -742,6 +868,10 @@ public final class ESP32HardwareBridge: NSObject, ObservableObject {
                         if sentPoke != 0 {
                             self.lastAcknowledgedPoke = sentPoke
                         }
+                        if let data {
+                            self.consumeBoardActionIfPresent(from: data)
+                        }
+                        self.refreshActionPollCadence()
                     } else if let http = response as? HTTPURLResponse, http.statusCode == 409 {
                         var owner = "其他电脑"
                         if let data,

@@ -21,6 +21,7 @@ public enum ClaudeHookError: LocalizedError, Equatable {
 public final class ClaudeHookManager {
     public static let reporterScriptName = "claude-hook-reporter.sh"
     public static let eventsFileName = "claude-hook-events.jsonl"
+    public static let pendingApprovalsDirName = "pending-approvals"
     public static let backupFileName = "settings.json.backup"
     private static let hookEvents = [
         "UserPromptSubmit",
@@ -42,6 +43,83 @@ public final class ClaudeHookManager {
 
     public static func defaultHookEventsURL() -> URL {
         defaultSupportDirectory().appendingPathComponent(eventsFileName, isDirectory: false)
+    }
+
+    public static func defaultPendingApprovalsURL() -> URL {
+        defaultSupportDirectory().appendingPathComponent(pendingApprovalsDirName, isDirectory: true)
+    }
+
+    /// Writes an allow/deny decision file consumed by an active Claude Code `PermissionRequest` hook.
+    /// Returns true if a live pending request (<60s old) was matched and signaled.
+    public static func writeRemoteDecision(
+        sessionId: String?,
+        allow: Bool,
+        pendingDir: URL = ClaudeHookManager.defaultPendingApprovalsURL()
+    ) -> Bool {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(
+            at: pendingDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return false
+        }
+        let now = Date().timeIntervalSince1970
+        let pendingFiles = items.filter { $0.lastPathComponent.hasSuffix(".pending.json") }
+
+        var chosenId: String?
+        if let sid = sessionId?.trimmingCharacters(in: .whitespacesAndNewlines), !sid.isEmpty {
+            let safeId = sid.replacingOccurrences(of: "/", with: "_")
+            let exact = pendingDir.appendingPathComponent("\(safeId).pending.json")
+            if fm.fileExists(atPath: exact.path) {
+                chosenId = safeId
+            }
+        }
+        if chosenId == nil {
+            let newest = pendingFiles
+                .compactMap { url -> (String, TimeInterval)? in
+                    let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
+                    guard now - mtime <= 65.0 else { return nil }
+                    let base = url.lastPathComponent.replacingOccurrences(of: ".pending.json", with: "")
+                    return (base, mtime)
+                }
+                .sorted { $0.1 > $1.1 }
+                .first
+            chosenId = newest?.0
+        }
+
+        guard let targetId = chosenId, !targetId.isEmpty else {
+            return false
+        }
+        let payload: [String: Any] = [
+            "decision": allow ? "allow" : "deny",
+            "message": allow ? "" : "用户在 ESP32 桌面副屏拒绝了此操作",
+            "ts": now
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
+            return false
+        }
+        let decisionURL = pendingDir.appendingPathComponent("\(targetId).decision.json")
+        let tmpURL = pendingDir.appendingPathComponent(".\(targetId).decision.tmp.\(UUID().uuidString)")
+        do {
+            try data.write(to: tmpURL, options: .atomic)
+            _ = try? fm.removeItem(at: decisionURL)
+            try fm.moveItem(at: tmpURL, to: decisionURL)
+            return true
+        } catch {
+            _ = try? fm.removeItem(at: tmpURL)
+            return false
+        }
+    }
+
+    public func ensureReporterScriptUpToDate() {
+        guard isInstalled() else { return }
+        if let existing = try? String(contentsOf: reporterScriptURL, encoding: .utf8),
+           existing.contains("PENDING_DIR=") && existing.contains("hookSpecificOutput") {
+            return
+        }
+        try? FileManager.default.createDirectory(at: supportDirectory, withIntermediateDirectories: true)
+        try? writeReporterScript()
     }
 
     public init(
@@ -262,11 +340,14 @@ public final class ClaudeHookManager {
 
     private func writeReporterScript() throws {
         let eventsPath = hookEventsURL.path.replacingOccurrences(of: "'", with: "'\\''")
+        let pendingPath = supportDirectory.appendingPathComponent(Self.pendingApprovalsDirName, isDirectory: true)
+            .path.replacingOccurrences(of: "'", with: "'\\''")
         let script = """
         #!/usr/bin/env bash
         set -u
         EVENTS_FILE='\(eventsPath)'
-        mkdir -p "$(dirname "$EVENTS_FILE")"
+        PENDING_DIR='\(pendingPath)'
+        mkdir -p "$(dirname "$EVENTS_FILE")" "$PENDING_DIR"
         /usr/bin/python3 -I -c '
         import json, os, sys, time
         raw = sys.stdin.read()
@@ -276,16 +357,29 @@ public final class ClaudeHookManager {
             d = json.loads(raw)
         except Exception:
             sys.exit(0)
+        ev = d.get("hook_event_name") or ""
+        sid = d.get("session_id") or ""
+        tool = d.get("tool_name") or ""
+        t_in = d.get("tool_input") or {}
+        summary = ""
+        if isinstance(t_in, dict):
+            for k in ("command", "file_path", "path", "pattern", "url", "query"):
+                v = t_in.get(k)
+                if isinstance(v, str) and v.strip():
+                    summary = " ".join(v.strip().split())[:56]
+                    break
         out = {
             "ts": time.time(),
-            "event": d.get("hook_event_name") or "",
-            "session_id": d.get("session_id") or "",
+            "event": ev,
+            "session_id": sid,
             "cwd": d.get("cwd") or "",
             "notification_type": d.get("notification_type") or "",
-            "tool_name": d.get("tool_name") or "",
+            "tool_name": tool,
+            "tool_summary": summary,
         }
-        if out["session_id"]:
-            path = sys.argv[1]
+        path = sys.argv[1]
+        pdir = sys.argv[2]
+        if sid:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             with os.fdopen(fd, "a", encoding="utf-8") as f:
                 f.write(json.dumps(out, ensure_ascii=False) + "\\n")
@@ -300,7 +394,54 @@ public final class ClaudeHookManager {
                     os.replace(tmp, path)
             except Exception:
                 pass
-        ' "$EVENTS_FILE" >/dev/null 2>&1 || true
+        if ev == "PermissionRequest" and sid:
+            safe_id = sid.replace("/", "_")
+            pfile = os.path.join(pdir, safe_id + ".pending.json")
+            dfile = os.path.join(pdir, safe_id + ".decision.json")
+            try:
+                if os.path.exists(dfile):
+                    os.unlink(dfile)
+            except Exception:
+                pass
+            try:
+                pfd = os.open(pfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(pfd, "w", encoding="utf-8") as pf:
+                    pf.write(json.dumps(out, ensure_ascii=False))
+            except Exception:
+                sys.exit(0)
+            deadline = time.time() + 55.0
+            try:
+                while time.time() < deadline:
+                    if os.path.exists(dfile):
+                        try:
+                            with open(dfile, "r", encoding="utf-8") as df:
+                                dec = json.load(df)
+                        except Exception:
+                            dec = {}
+                        try:
+                            os.unlink(dfile)
+                        except Exception:
+                            pass
+                        behavior = "allow" if dec.get("decision") == "allow" else "deny"
+                        resp = {
+                            "hookSpecificOutput": {
+                                "hookEventName": "PermissionRequest",
+                                "decision": {"behavior": behavior}
+                            }
+                        }
+                        if behavior == "deny":
+                            resp["hookSpecificOutput"]["decision"]["message"] = dec.get("message") or "Denied from ESP32 desk screen"
+                        sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\\n")
+                        sys.stdout.flush()
+                        break
+                    time.sleep(0.15)
+            finally:
+                try:
+                    if os.path.exists(pfile):
+                        os.unlink(pfile)
+                except Exception:
+                    pass
+        ' "$EVENTS_FILE" "$PENDING_DIR" 2>/dev/null || true
         """
         try writeDataAtomically(Data(script.utf8), to: reporterScriptURL, mode: 0o755)
     }
